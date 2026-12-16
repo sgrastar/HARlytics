@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { getStatusCodeData, getMimeTypeData } from "$lib/chartUtils";
+import {
+  getStatusCodeData,
+  getMimeTypeData,
+  getEntryEffectiveBytes,
+  computeStatisticsSummary,
+} from "$lib/chartUtils";
+import { processHarData } from "$lib/harProcessor";
 
 describe("chartUtils", () => {
   describe("getStatusCodeData", () => {
@@ -129,6 +135,152 @@ describe("chartUtils", () => {
       result.forEach((item) => {
         expect(item.value).toBe(1); // 各タイプが1つずつ
       });
+    });
+  });
+
+  describe("getEntryEffectiveBytes & computeStatisticsSummary", () => {
+    it("prioritizes responseContentLength, then transferSize, then responseBodySize", () => {
+      expect(getEntryEffectiveBytes(null)).toBe(0);
+      expect(
+        getEntryEffectiveBytes({
+          responseContentLength: 500,
+          transferSize: 300,
+          responseBodySize: 200,
+        })
+      ).toBe(500);
+      expect(
+        getEntryEffectiveBytes({
+          responseContentLength: 0,
+          transferSize: 300,
+          responseBodySize: 200,
+        })
+      ).toBe(300);
+      expect(
+        getEntryEffectiveBytes({
+          responseContentLength: -1,
+          transferSize: 0,
+          responseBodySize: 200,
+        })
+      ).toBe(200);
+      expect(getEntryEffectiveBytes({ responseContentLength: 0 })).toBe(0);
+    });
+
+    it("computes KPIs, percentiles, delivery/protocol breakdown, domain phases, and timeline bins", () => {
+      expect(computeStatisticsSummary(null)).toBeNull();
+      expect(computeStatisticsSummary([])).toBeNull();
+
+      const { entries } = processHarData({
+        log: {
+          version: "1.2",
+          creator: { name: "Test", version: "1.0" },
+          pages: [],
+          entries: [
+            {
+              startedDateTime: "2026-12-16T06:00:00.000Z",
+              time: 120,
+              request: {
+                method: "GET",
+                url: "https://app.example.com/index.html",
+                httpVersion: "h3",
+                headers: [],
+                queryString: [],
+                cookies: [],
+              },
+              response: {
+                status: 200,
+                httpVersion: "h3",
+                headers: [{ name: "Cache-Control", value: "no-store" }],
+                cookies: [],
+                content: { size: 15000, mimeType: "text/html" },
+              },
+              timings: { dns: 10, connect: 25, ssl: 15, send: 2, wait: 68, receive: 15 },
+            },
+            {
+              startedDateTime: "2026-12-16T06:00:00.200Z",
+              time: 35,
+              request: {
+                method: "GET",
+                url: "https://cdn.example.com/bundle.js",
+                httpVersion: "HTTP/2.0",
+                headers: [],
+                queryString: [],
+                cookies: [],
+              },
+              response: {
+                status: 200,
+                httpVersion: "HTTP/2.0",
+                headers: [
+                  { name: "Cache-Control", value: "public, max-age=86400" },
+                  { name: "Age", value: "1200" },
+                  { name: "X-Amz-Cf-Id", value: "cf-1" },
+                  { name: "X-Cache", value: "Hit from cloudfront" },
+                ],
+                cookies: [],
+                content: { size: 95000, mimeType: "application/javascript" },
+              },
+              timings: { dns: 2, connect: 6, ssl: 4, send: 1, wait: 10, receive: 16 },
+            },
+            {
+              startedDateTime: "2026-12-16T06:00:00.500Z",
+              time: 220,
+              request: {
+                method: "GET",
+                url: "https://cdn.example.com/miss.css",
+                httpVersion: "HTTP/2.0",
+                headers: [],
+                queryString: [],
+                cookies: [],
+              },
+              response: {
+                status: 404,
+                httpVersion: "HTTP/2.0",
+                headers: [
+                  { name: "X-Amz-Cf-Id", value: "cf-2" },
+                  { name: "X-Cache", value: "Miss from cloudfront" },
+                ],
+                cookies: [],
+                content: { size: 400, mimeType: "text/css" },
+              },
+              timings: { dns: 1, connect: 5, ssl: 2, send: 1, wait: 200, receive: 13 },
+            },
+            {
+              startedDateTime: "2026-12-16T06:00:01.000Z",
+              time: 850,
+              request: {
+                method: "POST",
+                url: "https://api.example.com/v1/report",
+                httpVersion: "HTTP/1.1",
+                headers: [],
+                queryString: [],
+                cookies: [],
+              },
+              response: {
+                status: 500,
+                httpVersion: "HTTP/1.1",
+                headers: [],
+                cookies: [],
+                content: { size: 512, mimeType: "application/json" },
+              },
+              timings: { dns: 5, connect: 15, ssl: 10, send: 5, wait: 815, receive: 10 },
+            },
+          ],
+        },
+      });
+
+      const summary = computeStatisticsSummary(entries);
+      expect(summary.kpis.totalRequests).toBe(4);
+      expect(summary.kpis.errorCount).toBe(2);
+      expect(summary.kpis.status4xxCount).toBe(1);
+      expect(summary.kpis.status5xxCount).toBe(1);
+      expect(summary.kpis.cacheHitCount).toBe(1);
+      expect(summary.kpis.cdnCount).toBe(1);
+      expect(summary.kpis.modernHttpCount).toBe(3);
+      expect(summary.kpis.totalBytes).toBe(110912);
+      expect(summary.kpis.maxTime).toBe(850);
+      expect(summary.domains).toHaveLength(3);
+      expect(summary.slowestEntries[0].path).toBe("/v1/report");
+      expect(summary.largestEntries[0].path).toBe("/bundle.js");
+      expect(summary.timelineBins.length).toBeGreaterThanOrEqual(8);
     });
   });
 });

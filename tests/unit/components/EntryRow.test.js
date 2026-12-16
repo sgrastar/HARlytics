@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, fireEvent } from "@testing-library/svelte";
 import EntryRow from "$lib/components/EntryRowGeneral.svelte";
+import EntryRowCache from "$lib/components/EntryRowCache.svelte";
+import VirtualEntryList from "$lib/components/VirtualEntryList.svelte";
 import { tick } from "svelte";
 
 const mockEntry = {
@@ -511,6 +513,52 @@ describe("EntryRow advanced functionality", () => {
       const activeTab = container.querySelector(".tab-button.active");
       expect(activeTab).toBeTruthy();
       expect(activeTab.textContent.trim()).toBe(selectedTab);
+    });
+  });
+
+  describe("EntryRowCache & VirtualEntryList", () => {
+    it("formats Age header (seconds) accurately instead of treating it as milliseconds", () => {
+      const cacheEntry = {
+        ...mockEntry,
+        uniqueEntryId: "42",
+        age: 120, // 120 seconds = 2min 00s
+        cdnProvider: "Cloudflare",
+        cdnDataSource: "CDN",
+        cdnFreshness: "Fresh",
+        browserFreshness: "Fresh",
+        cacheStorage: "Public",
+        cacheTTL: "1h",
+        cachePolicy: "None",
+      };
+
+      const { container } = render(EntryRowCache, {
+        props: {
+          entry: cacheEntry,
+          displayMode: "cacheStatus",
+        },
+      });
+
+      const ageCell = container.querySelector(".age");
+      expect(ageCell).toBeTruthy();
+      expect(ageCell.textContent.trim()).toBe("2min 00s");
+    });
+
+    it("does not crash when rendering non-standard HTTP status codes like -1", () => {
+      const abortedEntry = {
+        ...mockEntry,
+        uniqueEntryId: "99",
+        status: -1,
+      };
+
+      const { container } = render(EntryRow, {
+        props: {
+          entry: abortedEntry,
+        },
+      });
+
+      const statusCell = container.querySelector(".status");
+      expect(statusCell).toBeTruthy();
+      expect(statusCell.textContent.trim()).toBe("-1");
     });
   });
 });

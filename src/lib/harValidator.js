@@ -92,21 +92,9 @@ export function validateHar(harContent) {
                 }
                 if (!Array.isArray(req.headers)) {
                     errors.push({ path: `${reqPath}.headers`, message: '"headers" is required and must be an array.' });
-                } else {
-                    validateNameValueArray(req.headers, `${reqPath}.headers`, errors, "Header");
                 }
-                // if (!Array.isArray(req.queryString)) {
-                //     errors.push({ path: `${reqPath}.queryString`, message: '"queryString" is required and must be an array.' });
-                // } else {
-                //     validateNameValueArray(req.queryString, `${reqPath}.queryString`, errors, "Query string parameter");
-                // }
                 if (req.postData && typeof req.postData !== 'object') {
-                     errors.push({ path: `${reqPath}.postData`, message: 'If "postData" exists, it must be an object.' });
-                } else if (req.postData) {
-                    // Commented out because mimeType can be null in tools like Fiddler
-                    // if (typeof req.postData.mimeType !== 'string') {
-                    //     errors.push({ path: `${reqPath}.postData.mimeType`, message: '"postData.mimeType" is required and must be a string.' });
-                    // }
+                    errors.push({ path: `${reqPath}.postData`, message: 'If "postData" exists, it must be an object.' });
                 }
             }
 
@@ -128,8 +116,6 @@ export function validateHar(harContent) {
                 }
                 if (!Array.isArray(res.headers)) {
                     errors.push({ path: `${resPath}.headers`, message: '"headers" is required and must be an array.' });
-                } else {
-                    validateNameValueArray(res.headers, `${resPath}.headers`, errors, "Header"); 
                 }
                 if (!res.content || typeof res.content !== 'object') {
                     errors.push({ path: `${resPath}.content`, message: 'The "content" object is required.' });
@@ -146,16 +132,6 @@ export function validateHar(harContent) {
 
             if (!entry.timings || typeof entry.timings !== 'object') {
                 errors.push({ path: `${entryPath}.timings`, message: 'The "timings" object is required.' });
-            } else {
-                const timings = entry.timings;
-                const timingsPath = `${entryPath}.timings`;
-                const requiredTimings = ['send', 'wait', 'receive'];
-                requiredTimings.forEach(timingName => {
-                    // Commented out because timings values can be -1 in Charles
-                    // if (typeof timings[timingName] !== 'number' || timings[timingName] < -1) {
-                    //     errors.push({ path: `${timingsPath}.${timingName}`, message: `"${timingName}" is required and must be a number greater than or equal to -1.` });
-                    // }
-                });
             }
 
             if (entry.pageref && typeof entry.pageref !== 'string') {
@@ -200,36 +176,6 @@ export function validateHar(harContent) {
     }
 
     return { isValid: errors.length === 0, errors, parsedHar: harData };
-}
-
-/**
- * Helper: Validate array of name/value pairs
- * @param {Array} arr - Array to validate
- * @param {string} basePath - Base path for error reporting
- * @param {Array} errors - Error array to append to
- * @param {string} itemType - Type of item being validated
- */
-function validateNameValueArray(arr, basePath, errors, itemType = "Item") {
-    // if (!Array.isArray(arr)) {
-    //     errors.push({ path: basePath, message: `Must be an array of ${itemType.toLowerCase()} objects.` });
-    //     return;
-    // }
-    // arr.forEach((item, i) => {
-    //     const itemPath = `${basePath}[${i}]`;
-    //     if (typeof item !== 'object' || item === null) {
-    //         errors.push({ path: itemPath, message: `${itemType} must be an object.` });
-    //         return;
-    //     }
-    //     if (typeof item.name !== 'string') {
-    //         errors.push({ path: `${itemPath}.name`, message: `"${itemType} name" is required and must be a string.` });
-    //     }
-    //     if (typeof item.value !== 'string') {
-    //         errors.push({ path: `${itemPath}.value`, message: `"${itemType} value" is required and must be a string.` });
-    //     }
-    //     if (item.comment && typeof item.comment !== 'string') {
-    //         errors.push({ path: `${itemPath}.comment`, message: `If "${itemType} comment" exists, it must be a string.` });
-    //     }
-    // });
 }
 
 /**

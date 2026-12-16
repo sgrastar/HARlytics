@@ -1,24 +1,26 @@
 /**
  * Formats a Date object into a UTC timestamp string
- * 
+ *
  * @param {Date} date - The date object to format
  * @param {boolean} [excludeMilliseconds=false] - If true, milliseconds will be excluded from the output
  * @returns {string} Formatted timestamp string (e.g., "2025-03-11 12:34:56.789" or "2025-03-11 12:34:56")
  */
 export function formatTimestamp(date, excludeMilliseconds = false) {
+  if (!(date instanceof Date) || isNaN(date.getTime())) {
+    return "";
+  }
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
   const day = String(date.getUTCDate()).padStart(2, "0");
   const hours = String(date.getUTCHours()).padStart(2, "0");
   const minutes = String(date.getUTCMinutes()).padStart(2, "0");
   const seconds = String(date.getUTCSeconds()).padStart(2, "0");
-  
+
   if (excludeMilliseconds) {
     return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
-  } else {
-    const milliseconds = String(date.getUTCMilliseconds()).padStart(3, "0");
-    return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${milliseconds}`;
   }
+  const milliseconds = String(date.getUTCMilliseconds()).padStart(3, "0");
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${milliseconds}`;
 }
 
 /**
@@ -28,8 +30,8 @@ export function formatTimestamp(date, excludeMilliseconds = false) {
  * @returns {string} Truncated text with ellipsis if needed
  */
 export function truncateText(text, maxLength) {
-  if (!text) return ""; // Return empty string for null or undefined
-  const str = String(text); // Convert to string for numbers etc.
+  if (!text) return "";
+  const str = String(text);
   if (str.length <= maxLength) return str;
   return str.slice(0, maxLength) + "...";
 }
@@ -42,36 +44,33 @@ export function truncateText(text, maxLength) {
 export const escapeForMermaid = (text) => {
   if (!text) return "";
 
-  return (
-    text
-      // Existing escape processing
-      .replace(/\\/g, "\\\\") // Backslash
-      .replace(/\$/g, "\\$") // Dollar sign
-      .replace(/\#/g, "\\#") // Hash sign
-      .replace(/\_/g, "\\_") // Underscore
-      .replace(/\~/g, "\\~") // Tilde
-      .replace(/\*/g, "\\*") // Asterisk
-      .replace(/\+/g, "\\+") // Plus sign
-      .replace(/\=/g, "\\=") // Equals sign
-      .replace(/\|/g, "\\|") // Vertical bar
-      .replace(/\[/g, "\\[") // Opening square bracket
-      .replace(/\]/g, "\\]") // Closing square bracket
-      .replace(/\{/g, "\\{") // Opening curly brace
-      .replace(/\}/g, "\\}") // Closing curly brace
-      .replace(/\(/g, "\\(") // Opening parenthesis
-      .replace(/\)/g, "\\)") // Closing parenthesis
-      .replace(/\>/g, "\\>") // Greater than sign
-      .replace(/\</g, "\\<") // Less than sign
-      .replace(/\n/g, "\\n") // Newline
-      .replace(/\r/g, "\\r") // Carriage return
-      .replace(/\t/g, "\\t") // Tab
-      .replace(/\'/g, "\\'") // Single quote
-      .replace(/\"/g, '\\"') // Double quote
-      .replace(/:/g, "&#58;") // Colon
-      .replace(/;/g, "&#59;") // Semicolon
-      .replace(/@/g, "&#64;") // At sign
-      .replace(/&(?![#a-zA-Z0-9]+;)/g, "&amp;")
-  ); // Unescaped ampersand
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\$/g, "\\$")
+    .replace(/\#/g, "\\#")
+    .replace(/\_/g, "\\_")
+    .replace(/\~/g, "\\~")
+    .replace(/\*/g, "\\*")
+    .replace(/\+/g, "\\+")
+    .replace(/\=/g, "\\=")
+    .replace(/\|/g, "\\|")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]")
+    .replace(/\{/g, "\\{")
+    .replace(/\}/g, "\\}")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)")
+    .replace(/\>/g, "\\>")
+    .replace(/\</g, "\\<")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")
+    .replace(/\'/g, "\\'")
+    .replace(/\"/g, '\\"')
+    .replace(/[:;@]/g, (ch) =>
+      ch === ":" ? "&#58;" : ch === ";" ? "&#59;" : "&#64;"
+    )
+    .replace(/&(?![#a-zA-Z0-9]+;)/g, "&amp;");
 };
 
 /**
@@ -82,30 +81,11 @@ export const escapeForMermaid = (text) => {
  */
 export function truncateAndEscape(str, length) {
   if (!str) return "";
-
-  // Simplify complex values like font query parameters
   if (str.includes(";") && str.includes("@")) {
     return "[Complex Value]";
   }
-
   return escapeForMermaid(truncateText(str, length));
 }
-
-// export function httpStatusCSSClass(statusNo) {
-//   if (100 <= statusNo && statusNo <= 199) {
-//     return "info"; // Information responses
-//   } else if (200 <= statusNo && statusNo <= 299) {
-//     return "success"; // Successful responses
-//   } else if (300 <= statusNo && statusNo <= 399) {
-//     return "redirect"; // Redirection responses
-//   } else if (400 <= statusNo && statusNo <= 499) {
-//     return "cliError"; // Client-side error responses
-//   } else if (500 <= statusNo && statusNo <= 599) {
-//     return "srvError"; // Server-side error responses
-//   } else {
-//     return "other";
-//   }
-// }
 
 /**
  * Returns CSS classes for HTTP status code styling
@@ -114,7 +94,7 @@ export function truncateAndEscape(str, length) {
  */
 export function httpStatusCSSClass(status) {
   if (!status) return "other";
-  
+
   if (status >= 100 && status < 200) {
     return "info text-blue-800 dark:text-blue-300 bg-blue-100 dark:bg-blue-900";
   } else if (status >= 200 && status < 300) {
@@ -125,9 +105,8 @@ export function httpStatusCSSClass(status) {
     return "cliError text-red-800 dark:text-red-300 bg-red-100 dark:bg-red-900";
   } else if (status >= 500 && status < 600) {
     return "srvError text-white dark:text-white bg-red-600 dark:bg-red-700";
-  } else {
-    return "other text-gray-800 dark:text-gray-300 bg-gray-200 dark:bg-gray-700";
   }
+  return "other text-gray-800 dark:text-gray-300 bg-gray-200 dark:bg-gray-700";
 }
 
 /**
@@ -135,7 +114,7 @@ export function httpStatusCSSClass(status) {
  * @param {string} priority - Priority level (VeryLow, Low, Medium, High, VeryHigh)
  * @returns {string} CSS class string for the priority level
  */
-export function priorityCSSClass(priority){
+export function priorityCSSClass(priority) {
   if (priority === "VeryLow") {
     return "verylow text-green-800 dark:text-green-300 bg-green-100 dark:bg-green-900 font-bold";
   } else if (priority === "Low" || priority === "low") {
@@ -146,12 +125,8 @@ export function priorityCSSClass(priority){
     return "high text-red-800 dark:text-red-300 bg-red-100 dark:bg-red-900";
   } else if (priority === "VeryHigh" || priority === "veryhigh") {
     return "veryhigh text-red-800 dark:text-red-300 bg-red-100 dark:bg-red-900 font-bold";
-    // } else if (priority === "VeryHigh") {
-    // return "srvError text-white dark:text-white bg-red-600 dark:bg-red-700";
-
-  } else {
-    return "other text-gray-800 dark:text-gray-300 bg-gray-200 dark:bg-gray-700";
   }
+  return "other text-gray-800 dark:text-gray-300 bg-gray-200 dark:bg-gray-700";
 }
 
 /**
@@ -160,31 +135,40 @@ export function priorityCSSClass(priority){
  * @returns {string} Formatted time string (e.g., "123ms", "1.23s", "1min 23s")
  */
 export function formatTime(time) {
+  if (time === null || time === undefined || isNaN(time)) {
+    return "-";
+  }
   if (time < 1000) {
     return `${Math.floor(time)}ms`;
   } else if (time < 60000) {
-    // Display in seconds (less than 60 seconds)
     const seconds = time / 1000;
-    // Handle edge cases like 59.99 seconds properly
     return `${Math.min(seconds, 59.99).toFixed(2)}s`;
   } else if (time < 3600000) {
-    // Display in minutes and seconds (less than 60 minutes)
     const minutes = Math.floor(time / 60000);
     const seconds = Math.floor((time % 60000) / 1000);
-    // Prevent seconds from being 60
     if (seconds === 60) {
       return `${minutes + 1}min 00s`;
     }
     return `${minutes}min ${String(seconds).padStart(2, "0")}s`;
-  } else {
-    // Display in hours, minutes, and seconds
-    const hours = Math.floor(time / 3600000);
-    const minutes = Math.floor((time % 3600000) / 60000);
-    const seconds = Math.floor((time % 60000) / 1000);
-    return `${hours}h ${String(minutes).padStart(2, "0")}min ${String(
-      seconds
-    ).padStart(2, "0")}s`;
   }
+  const hours = Math.floor(time / 3600000);
+  const minutes = Math.floor((time % 3600000) / 60000);
+  const seconds = Math.floor((time % 60000) / 1000);
+  return `${hours}h ${String(minutes).padStart(2, "0")}min ${String(seconds).padStart(2, "0")}s`;
+}
+
+/**
+ * Formats TTL or Age in seconds into a concise readable string
+ * @param {number} seconds - Duration in seconds
+ * @returns {string} Readable TTL string
+ */
+export function formatTTL(seconds) {
+  if (seconds === null || seconds === undefined || isNaN(seconds)) return "";
+  if (seconds === 0) return "0s (No caching)";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+  return `${Math.floor(seconds / 86400)}d`;
 }
 
 /**
@@ -193,7 +177,6 @@ export function formatTime(time) {
  * @returns {string} Formatted byte string (e.g., "1.5 KB", "2.3 MB")
  */
 export function formatBytes(bytes) {
-  // Check for undefined, NaN, or invalid values
   if (bytes === undefined || bytes === null || isNaN(bytes) || bytes === -1) {
     return "-";
   }
@@ -201,18 +184,16 @@ export function formatBytes(bytes) {
 
   const units = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
   const sign = Math.sign(bytes);
-  bytes = Math.abs(bytes);
+  const absBytes = Math.abs(bytes);
 
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  // Always apply toFixed to show 1 decimal place
-  const value = (bytes / Math.pow(1024, i)).toFixed(1);
-  // console.log('bytes:'+bytes+" / " + sign < 0 ? "-" + value + " " + units[i] : value + " " + units[i])
+  const i = Math.floor(Math.log(absBytes) / Math.log(1024));
+  const value = (absBytes / Math.pow(1024, i)).toFixed(1);
 
-  return sign < 0 ? "-" + value + " " + units[i] : value + " " + units[i];
+  return sign < 0 ? `-${value} ${units[i]}` : `${value} ${units[i]}`;
 }
 
 /**
- * Exports data to CSV file
+ * Exports data to CSV file and properly revokes the created Blob URL
  * @param {Array<Array>} data - 2D array of data rows
  * @param {Array<string>} headers - Column headers
  * @param {string} logFilename - Base filename
@@ -223,7 +204,7 @@ export function exportToCSV(data, headers, logFilename, suffix) {
     headers.join(","),
     ...data.map((row) =>
       row
-        .map(String)
+        .map((v) => (v === null || v === undefined ? "" : String(v)))
         .map((v) => `"${v.replace(/"/g, '""')}"`)
         .join(",")
     ),
@@ -233,11 +214,12 @@ export function exportToCSV(data, headers, logFilename, suffix) {
   const link = document.createElement("a");
   const url = URL.createObjectURL(blob);
   link.setAttribute("href", url);
-  link.setAttribute("download", logFilename + suffix + ".csv");
+  link.setAttribute("download", (logFilename || "export") + suffix + ".csv");
   link.style.visibility = "hidden";
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 /**
@@ -247,6 +229,7 @@ export function exportToCSV(data, headers, logFilename, suffix) {
  * @returns {Array<string>} Array of text chunks
  */
 export function splitByLength(text, length) {
+  if (!text || length <= 0) return [];
   const lines = [];
   for (let i = 0; i < text.length; i += length) {
     lines.push(text.slice(i, i + length));
@@ -260,34 +243,83 @@ export function splitByLength(text, length) {
  * @returns {Object} Parsed cache control directives
  */
 export function parseCacheControl(cacheControlHeader) {
-  // Return empty object for empty string or undefined
   if (!cacheControlHeader) {
     return {};
   }
 
-  const directives = cacheControlHeader
-    .split(",")
-    .map((directive) => directive.trim());
+  const directives = cacheControlHeader.split(",").map((d) => d.trim());
   const parsedDirectives = {};
 
   for (const directive of directives) {
-    // Skip empty items
-    if (!directive) {
-      continue;
-    }
-
+    if (!directive) continue;
     const [key, value] = directive.split("=");
     const trimmedKey = key.trim();
-
-    // Skip if key is empty
-    if (!trimmedKey) {
-      continue;
-    }
-
+    if (!trimmedKey) continue;
     parsedDirectives[trimmedKey] = value ? parseInt(value, 10) : true;
   }
 
   return parsedDirectives;
+}
+
+/**
+ * Extracts human-readable storage, TTL, and policy summary from response cache headers
+ * @param {Array<{name: string, value: string}>} responseHeaders - HTTP response headers
+ * @returns {{storage: string, ttl: string, policy: string}}
+ */
+export function parseCacheControlSummary(responseHeaders = []) {
+  const cacheControl =
+    responseHeaders.find((h) => h.name?.toLowerCase() === "cache-control")?.value || "";
+  const expires =
+    responseHeaders.find((h) => h.name?.toLowerCase() === "expires")?.value || "";
+
+  const directives = cacheControl
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter((d) => d !== "");
+
+  let storage = "";
+  if (directives.includes("public")) {
+    storage = "Public";
+  } else if (directives.includes("private")) {
+    storage = "Private";
+  } else if (directives.includes("no-store")) {
+    storage = "No-Store";
+  }
+
+  let ttl = "";
+  const maxAgeMatch = cacheControl.match(/(?:^|,\s*)max-age=(\d+)/i);
+  if (maxAgeMatch && maxAgeMatch[1]) {
+    ttl = formatTTL(parseInt(maxAgeMatch[1], 10));
+  }
+
+  const sMaxAgeMatch = cacheControl.match(/s-maxage=(\d+)/i);
+  if (sMaxAgeMatch && sMaxAgeMatch[1]) {
+    const formattedSMax = formatTTL(parseInt(sMaxAgeMatch[1], 10));
+    ttl = ttl ? `${ttl}, s-maxage: ${formattedSMax}` : `s-maxage: ${formattedSMax}`;
+  }
+
+  if (!maxAgeMatch && !sMaxAgeMatch && expires) {
+    const expiresDate = new Date(expires);
+    if (!isNaN(expiresDate.getTime())) {
+      const diffInSeconds = Math.floor((expiresDate.getTime() - Date.now()) / 1000);
+      ttl = diffInSeconds > 0 ? `Expires: ${formatTTL(diffInSeconds)}` : "Expired";
+    }
+  }
+
+  const policyDirectives = directives.filter(
+    (dir) =>
+      !dir.includes("public") &&
+      !dir.includes("private") &&
+      !dir.includes("no-store") &&
+      !dir.includes("max-age") &&
+      !dir.includes("s-maxage")
+  );
+
+  return {
+    storage,
+    ttl,
+    policy: policyDirectives.length > 0 ? policyDirectives.join(", ") : "None",
+  };
 }
 
 /**
@@ -315,161 +347,127 @@ export function isResponseCached(ageInSeconds, parsedCacheControl) {
  * @returns {Object} Browser and CDN cache status
  */
 export function calculateFreshness(entry) {
-  // Get necessary header information
-  const headers = entry.response.headers || [];
-  const cacheControlHeader = headers.find(h => h.name.toLowerCase() === 'cache-control')?.value || '';
-  const expiresHeader = headers.find(h => h.name.toLowerCase() === 'expires')?.value || '';
-  const dateHeader = headers.find(h => h.name.toLowerCase() === 'date')?.value || '';
-  const xCacheHeader = headers.find(h => h.name.toLowerCase() === 'x-cache')?.value || '';
-  const cfCacheStatusHeader = headers.find(h => h.name.toLowerCase() === 'cf-cache-status')?.value || '';
-  
-  // Get response time (in milliseconds)
+  const headers = entry?.response?.headers || [];
+  const cacheControlHeader =
+    headers.find((h) => h.name?.toLowerCase() === "cache-control")?.value || "";
+  const expiresHeader =
+    headers.find((h) => h.name?.toLowerCase() === "expires")?.value || "";
+  const dateHeader =
+    headers.find((h) => h.name?.toLowerCase() === "date")?.value || "";
+  const xCacheHeader =
+    headers.find((h) => h.name?.toLowerCase() === "x-cache")?.value || "";
+  const cfCacheStatusHeader =
+    headers.find((h) => h.name?.toLowerCase() === "cf-cache-status")?.value || "";
+
   let responseTime;
   if (dateHeader) {
     responseTime = new Date(dateHeader).getTime();
-  } else if (entry.startedDateTime) {
+  } else if (entry?.startedDateTime) {
     responseTime = new Date(entry.startedDateTime).getTime();
   } else {
     responseTime = Date.now() - 100000;
   }
-  
+
   const currentTime = Date.now();
-  
-  // Extract max-age and s-maxage from Cache-Control
+
   let maxAge = null;
   let sMaxAge = null;
-  
-  const maxAgeMatch = cacheControlHeader.match(/max-age=(\d+)/i);
+
+  const maxAgeMatch = cacheControlHeader.match(/(?:^|,\s*)max-age=(\d+)/i);
   if (maxAgeMatch && maxAgeMatch[1]) {
     maxAge = parseInt(maxAgeMatch[1], 10);
   }
-  
+
   const sMaxAgeMatch = cacheControlHeader.match(/s-maxage=(\d+)/i);
   if (sMaxAgeMatch && sMaxAgeMatch[1]) {
     sMaxAge = parseInt(sMaxAgeMatch[1], 10);
   }
-  
-  // Calculate expiration from Expires header
+
   let expiresTime = null;
   if (expiresHeader) {
     expiresTime = new Date(expiresHeader).getTime();
   }
-  
-  // Calculate browser cache status
-  let browserStatus = 'Unknown';
+
+  let browserStatus = "Unknown";
   let browserExpiryTime = null;
-  
-  if (cacheControlHeader.includes('no-store') || cacheControlHeader.includes('no-cache')) {
-    browserStatus = 'Not Cacheable';
+
+  if (cacheControlHeader.includes("no-store") || cacheControlHeader.includes("no-cache")) {
+    browserStatus = "Not Cacheable";
   } else if (maxAge !== null) {
-    browserExpiryTime = responseTime + (maxAge * 1000);
-    browserStatus = currentTime < browserExpiryTime ? 'Fresh' : 'Stale';
+    browserExpiryTime = responseTime + maxAge * 1000;
+    browserStatus = currentTime < browserExpiryTime ? "Fresh" : "Stale";
   } else if (expiresTime) {
     browserExpiryTime = expiresTime;
-    browserStatus = currentTime < browserExpiryTime ? 'Fresh' : 'Stale';
+    browserStatus = currentTime < browserExpiryTime ? "Fresh" : "Stale";
   }
-  
-  // Calculate CDN cache status
-  let cdnStatus = 'Unknown';
+
+  let cdnStatus = "Unknown";
   let cdnExpiryTime = null;
   let cdnProvider = null;
-  
-  // Identify CDN provider
+
   if (cfCacheStatusHeader) {
-    cdnProvider = 'Cloudflare';
-  } else if (xCacheHeader && xCacheHeader.includes('cloudfront')) {
-    cdnProvider = 'CloudFront';
+    cdnProvider = "Cloudflare";
+  } else if (xCacheHeader && xCacheHeader.includes("cloudfront")) {
+    cdnProvider = "CloudFront";
   } else if (xCacheHeader) {
-    cdnProvider = 'Fastly/Other';
+    cdnProvider = "Fastly/Other";
   }
-  
-  // For Cloudflare
-  if (cdnProvider === 'Cloudflare') {
+
+  if (cdnProvider === "Cloudflare") {
     switch (cfCacheStatusHeader.toUpperCase()) {
-      case 'HIT':
-        // Resource found in Cloudflare's cache
-        cdnStatus = 'Fresh';
+      case "HIT":
+      case "MISS":
+      case "EXPIRED":
+      case "REVALIDATED":
+      case "UPDATING":
+        cdnStatus = "Fresh";
         break;
-      case 'MISS':
-        // Not cached but freshly fetched from origin so Fresh
-        cdnStatus = 'Fresh';
+      case "STALE":
+        cdnStatus = "Stale";
         break;
-      case 'EXPIRED':
-        // Found in cache but expired, refetched from origin
-        cdnStatus = 'Fresh'; // Refetched from origin so ultimately Fresh
-        break;
-      case 'STALE':
-        // Expired but served from cache as origin unreachable
-        cdnStatus = 'Stale';
-        break;
-      case 'BYPASS':
-        // Cache bypassed (no-cache, private, max-age=0, etc.)
-        cdnStatus = 'Not Cacheable';
-        break;
-      case 'REVALIDATED':
-        // Expiration revalidated
-        cdnStatus = 'Fresh';
-        break;
-      case 'UPDATING':
-        // Expired but popular resource so updating
-        cdnStatus = 'Fresh';
-        break;
-      case 'DYNAMIC':
-        // Resource determined to be non-cacheable
-        cdnStatus = 'Not Cacheable';
-        break;
-      case 'NONE':
-      case 'UNKNOWN':
-        // Non-cacheable (Worker response, redirect, WAF block, etc.)
-        cdnStatus = 'Not Cacheable';
+      case "BYPASS":
+      case "DYNAMIC":
+      case "NONE":
+      case "UNKNOWN":
+        cdnStatus = "Not Cacheable";
         break;
       default:
-        cdnStatus = 'Unknown';
+        cdnStatus = "Unknown";
     }
-  }
-  // For CloudFront (existing logic)
-  else if (cdnProvider === 'CloudFront') {
-    if (xCacheHeader.includes('Miss from cloudfront')) {
-      cdnStatus = 'Fresh';
-    } else if (xCacheHeader.includes('Hit from cloudfront')) {
-      cdnStatus = 'Fresh';
-    } else if (xCacheHeader.includes('RefreshHit from cloudfront')) {
-      cdnStatus = 'Fresh';
-    } else if (xCacheHeader.includes('Error from cloudfront')) {
-      cdnStatus = 'Unknown';
+  } else if (cdnProvider === "CloudFront") {
+    if (
+      xCacheHeader.includes("Miss from cloudfront") ||
+      xCacheHeader.includes("Hit from cloudfront") ||
+      xCacheHeader.includes("RefreshHit from cloudfront")
+    ) {
+      cdnStatus = "Fresh";
+    } else if (xCacheHeader.includes("Error from cloudfront")) {
+      cdnStatus = "Unknown";
     }
-  }
-  // Fastly or other CDN
-  else if (cdnProvider === 'Fastly/Other') {
-    if (xCacheHeader.includes('Hit')) {
-      cdnStatus = 'Fresh';
-    } else if (xCacheHeader.includes('Miss')) {
-      cdnStatus = 'Fresh';
+  } else if (cdnProvider === "Fastly/Other") {
+    if (xCacheHeader.includes("Hit") || xCacheHeader.includes("Miss")) {
+      cdnStatus = "Fresh";
     }
-  }
-  // If no x-cache or cf-cache-status headers, use normal cache calculation
-  else {
-    if (cacheControlHeader.includes('no-store')) {
-      cdnStatus = 'Not Cacheable';
+  } else {
+    if (cacheControlHeader.includes("no-store")) {
+      cdnStatus = "Not Cacheable";
     } else if (sMaxAge !== null) {
-      cdnExpiryTime = responseTime + (sMaxAge * 1000);
-      cdnStatus = currentTime < cdnExpiryTime ? 'Fresh' : 'Stale';
+      cdnExpiryTime = responseTime + sMaxAge * 1000;
+      cdnStatus = currentTime < cdnExpiryTime ? "Fresh" : "Stale";
     } else if (maxAge !== null) {
-      // If no s-maxage, CDN also uses max-age
-      cdnExpiryTime = responseTime + (maxAge * 1000);
-      cdnStatus = currentTime < cdnExpiryTime ? 'Fresh' : 'Stale';
+      cdnExpiryTime = responseTime + maxAge * 1000;
+      cdnStatus = currentTime < cdnExpiryTime ? "Fresh" : "Stale";
     } else if (expiresTime) {
       cdnExpiryTime = expiresTime;
-      cdnStatus = currentTime < cdnExpiryTime ? 'Fresh' : 'Stale';
+      cdnStatus = currentTime < cdnExpiryTime ? "Fresh" : "Stale";
     }
   }
-  
-  // Return result as object
+
   return {
     browser: {
       status: browserStatus,
       expiryTime: browserExpiryTime,
-      ttl: browserExpiryTime ? Math.floor((browserExpiryTime - currentTime) / 1000) : null
+      ttl: browserExpiryTime ? Math.floor((browserExpiryTime - currentTime) / 1000) : null,
     },
     cdn: {
       status: cdnStatus,
@@ -477,135 +475,123 @@ export function calculateFreshness(entry) {
       expiryTime: cdnExpiryTime,
       ttl: cdnExpiryTime ? Math.floor((cdnExpiryTime - currentTime) / 1000) : null,
       xCache: xCacheHeader,
-      cfCacheStatus: cfCacheStatusHeader
+      cfCacheStatus: cfCacheStatusHeader,
     },
   };
 }
 
+const HTTP_STATUS_MAP = new Map([
+  [100, "Continue"],
+  [101, "Switching Protocols"],
+  [102, "Processing"],
+  [103, "Early Hints"],
+  [200, "OK"],
+  [201, "Created"],
+  [202, "Accepted"],
+  [203, "Non-Authoritative Information"],
+  [204, "No Content"],
+  [205, "Reset Content"],
+  [206, "Partial Content"],
+  [207, "Multi-Status"],
+  [208, "Already Reported"],
+  [226, "IM Used"],
+  [300, "Multiple Choices"],
+  [301, "Moved Permanently"],
+  [302, "Found"],
+  [303, "See Other"],
+  [304, "Not Modified"],
+  [305, "Use Proxy"],
+  [307, "Temporary Redirect"],
+  [308, "Permanent Redirect"],
+  [400, "Bad Request"],
+  [401, "Unauthorized"],
+  [402, "Payment Required"],
+  [403, "Forbidden"],
+  [404, "Not Found"],
+  [405, "Method Not Allowed"],
+  [406, "Not Acceptable"],
+  [407, "Proxy Authentication Required"],
+  [408, "Request Timeout"],
+  [409, "Conflict"],
+  [410, "Gone"],
+  [411, "Length Required"],
+  [412, "Precondition Failed"],
+  [413, "Payload Too Large"],
+  [414, "URI Too Long"],
+  [415, "Unsupported Media Type"],
+  [416, "Range Not Satisfiable"],
+  [417, "Expectation Failed"],
+  [418, "I'm a teapot"],
+  [421, "Misdirected Request"],
+  [422, "Unprocessable Entity"],
+  [423, "Locked"],
+  [424, "Failed Dependency"],
+  [425, "Too Early"],
+  [426, "Upgrade Required"],
+  [428, "Precondition Required"],
+  [429, "Too Many Requests"],
+  [431, "Request Header Fields Too Large"],
+  [451, "Unavailable For Legal Reasons"],
+  [500, "Internal Server Error"],
+  [501, "Not Implemented"],
+  [502, "Bad Gateway"],
+  [503, "Service Unavailable"],
+  [504, "Gateway Timeout"],
+  [505, "HTTP Version Not Supported"],
+  [506, "Variant Also Negotiates"],
+  [507, "Insufficient Storage"],
+  [508, "Loop Detected"],
+  [510, "Not Extended"],
+  [511, "Network Authentication Required"],
+]);
+
 /**
- * Function that returns a description for an HTTP status code
- * 
- * @param {number|null} statusCode - The HTTP status code
+ * Returns a description for an HTTP status code
+ *
+ * @param {number|string|null} statusCode - The HTTP status code
  * @returns {string} A string combining the status code and its description (e.g. "401 Unauthorized")
  * @throws {Error} If an invalid status code is provided
  */
 export function getHttpStatusDescription(statusCode) {
-  // Array of HTTP status codes and their descriptions
-  const httpStatusDescriptions = [
-    // 1xx Informational
-    { code: 100, description: "Continue" },
-    { code: 101, description: "Switching Protocols" },
-    { code: 102, description: "Processing" },
-    { code: 103, description: "Early Hints" },
-    
-    // 2xx Success
-    { code: 200, description: "OK" },
-    { code: 201, description: "Created" },
-    { code: 202, description: "Accepted" },
-    { code: 203, description: "Non-Authoritative Information" },
-    { code: 204, description: "No Content" },
-    { code: 205, description: "Reset Content" },
-    { code: 206, description: "Partial Content" },
-    { code: 207, description: "Multi-Status" },
-    { code: 208, description: "Already Reported" },
-    { code: 226, description: "IM Used" },
-    
-    // 3xx Redirection
-    { code: 300, description: "Multiple Choices" },
-    { code: 301, description: "Moved Permanently" },
-    { code: 302, description: "Found" },
-    { code: 303, description: "See Other" },
-    { code: 304, description: "Not Modified" },
-    { code: 305, description: "Use Proxy" },
-    { code: 307, description: "Temporary Redirect" },
-    { code: 308, description: "Permanent Redirect" },
-    
-    // 4xx Client Error
-    { code: 400, description: "Bad Request" },
-    { code: 401, description: "Unauthorized" },
-    { code: 402, description: "Payment Required" },
-    { code: 403, description: "Forbidden" },
-    { code: 404, description: "Not Found" },
-    { code: 405, description: "Method Not Allowed" },
-    { code: 406, description: "Not Acceptable" },
-    { code: 407, description: "Proxy Authentication Required" },
-    { code: 408, description: "Request Timeout" },
-    { code: 409, description: "Conflict" },
-    { code: 410, description: "Gone" },
-    { code: 411, description: "Length Required" },
-    { code: 412, description: "Precondition Failed" },
-    { code: 413, description: "Payload Too Large" },
-    { code: 414, description: "URI Too Long" },
-    { code: 415, description: "Unsupported Media Type" },
-    { code: 416, description: "Range Not Satisfiable" },
-    { code: 417, description: "Expectation Failed" },
-    { code: 418, description: "I'm a teapot" },
-    { code: 421, description: "Misdirected Request" },
-    { code: 422, description: "Unprocessable Entity" },
-    { code: 423, description: "Locked" },
-    { code: 424, description: "Failed Dependency" },
-    { code: 425, description: "Too Early" },
-    { code: 426, description: "Upgrade Required" },
-    { code: 428, description: "Precondition Required" },
-    { code: 429, description: "Too Many Requests" },
-    { code: 431, description: "Request Header Fields Too Large" },
-    { code: 451, description: "Unavailable For Legal Reasons" },
-    
-    // 5xx Server Error
-    { code: 500, description: "Internal Server Error" },
-    { code: 501, description: "Not Implemented" },
-    { code: 502, description: "Bad Gateway" },
-    { code: 503, description: "Service Unavailable" },
-    { code: 504, description: "Gateway Timeout" },
-    { code: 505, description: "HTTP Version Not Supported" },
-    { code: 506, description: "Variant Also Negotiates" },
-    { code: 507, description: "Insufficient Storage" },
-    { code: 508, description: "Loop Detected" },
-    { code: 510, description: "Not Extended" },
-    { code: 511, description: "Network Authentication Required" }
-  ];
-
-  // Handle null, undefined, or empty status code
-  if (statusCode === null || statusCode === undefined || statusCode === '') {
+  if (statusCode === null || statusCode === undefined || statusCode === "") {
     return "0 No Status Code Provided";
   }
-  
-  // Convert status code to number type
+
   const code = Number(statusCode);
-  
-  // Handle 0 status code case
+
   if (code === 0) {
     return "0 No Response";
   }
-  
-  // Check for other invalid status codes
+
   if (isNaN(code) || code < 100 || code >= 600) {
     throw new Error(`Invalid HTTP status code: ${statusCode}`);
   }
-  
-  // Find the description that matches the status code
-  const statusInfo = httpStatusDescriptions.find(status => status.code === code);
-  
-  // If no specific description is found, generate a generic category description
-  if (!statusInfo) {
-    let categoryDescription = "";
-    if (code >= 100 && code < 200) {
-      categoryDescription = "Informational";
-    } else if (code >= 200 && code < 300) {
-      categoryDescription = "Success";
-    } else if (code >= 300 && code < 400) {
-      categoryDescription = "Redirection";
-    } else if (code >= 400 && code < 500) {
-      categoryDescription = "Client Error";
-    } else if (code >= 500 && code < 600) {
-      categoryDescription = "Server Error";
-    }
-    
-    return `${code} ${categoryDescription}`;
+
+  const description = HTTP_STATUS_MAP.get(code);
+  if (description) {
+    return `${code} ${description}`;
   }
-  
-  // Combine the status code and description and return
-  return `${statusInfo.code} ${statusInfo.description}`;
+
+  if (code < 200) return `${code} Informational`;
+  if (code < 300) return `${code} Success`;
+  if (code < 400) return `${code} Redirection`;
+  if (code < 500) return `${code} Client Error`;
+  return `${code} Server Error`;
+}
+
+/**
+ * Safe wrapper around getHttpStatusDescription for UI tooltips that never throws
+ * on non-standard or aborted (-1) status codes
+ *
+ * @param {number|string|null} statusCode - The HTTP status code
+ * @returns {string} Human-readable status description
+ */
+export function safeGetHttpStatusDescription(statusCode) {
+  try {
+    return getHttpStatusDescription(statusCode);
+  } catch {
+    return `${statusCode} Non-standard Status`;
+  }
 }
 
 /**
@@ -614,19 +600,18 @@ export function getHttpStatusDescription(statusCode) {
  * @returns {string} Communication type (e.g., "WS", "Doc", "CSS", "JS", etc.)
  */
 export function getCommunicationType(entry) {
-  //console.log(entry);
-  if (entry._webSocketMessages) {
+  if (entry?._webSocketMessages) {
     return "WS";
   }
 
-  if (entry.request?.url && (
-    entry.request.url.endsWith('/favicon.ico') || 
-    entry.request.url.toLowerCase().includes('favicon.ico')
-  )) {
+  const rawUrl = entry?.request?.url || "";
+  const lowerUrl = rawUrl.toLowerCase();
+
+  if (rawUrl && (rawUrl.endsWith("/favicon.ico") || lowerUrl.includes("favicon.ico"))) {
     return "Other";
   }
-  
-  const contentType = entry.response.content?.mimeType || '';
+
+  const contentType = entry?.response?.content?.mimeType || "";
   if (!contentType) {
     return "Other";
   }
@@ -634,23 +619,17 @@ export function getCommunicationType(entry) {
   if (
     contentType.includes("image/svg+xml") ||
     contentType.includes("image/svg") ||
-    (entry.request?.url && entry.request.url.toLowerCase().endsWith('.svg'))
+    lowerUrl.endsWith(".svg")
   ) {
     return "Img";
   }
-  
-  // XMLbase Documents
+
   if (
     contentType.includes("html") ||
     contentType.includes("xhtml") ||
     contentType.includes("xml")
   ) {
     return "Doc";
-  }
-
-  // Manifest file
-  if (contentType.includes("manifest")) {
-    return "Manifest";
   }
 
   if (
@@ -661,45 +640,25 @@ export function getCommunicationType(entry) {
     return "Manifest";
   }
 
-  if (
-    contentType.includes("json") ||
-    contentType.includes("application/ld+json") ||
-    contentType.includes("application/schema+json") ||
-    contentType.includes("application/geo+json")
-  ) {
+  if (contentType.includes("json")) {
     return "Fetch/XHR";
   }
 
-  if (
-    contentType.includes("css") ||
-    contentType.includes("text/css") ||
-    contentType.includes("style")
-  ) {
+  if (contentType.includes("css") || contentType.includes("style")) {
     return "CSS";
   }
 
   if (
     contentType.includes("javascript") ||
-    contentType.includes("application/x-javascript") ||
     contentType.includes("application/ecmascript") ||
-    contentType.includes("text/javascript") ||
     contentType.includes("module") ||
-    entry.request.url.toLowerCase().endsWith('.js') ||
-    entry.request.url.toLowerCase().endsWith('.mjs')
+    lowerUrl.endsWith(".js") ||
+    lowerUrl.endsWith(".mjs")
   ) {
     return "JS";
   }
 
-  if (
-    contentType.includes("font") ||
-    contentType.includes("application/x-font") ||
-    contentType.includes("application/font") ||
-    contentType.includes("font/ttf") ||
-    contentType.includes("font/otf") ||
-    contentType.includes("font/woff") ||
-    contentType.includes("font/woff2") ||
-    entry.request.url.toLowerCase().match(/\.(ttf|otf|woff|woff2|eot)$/)
-  ) {
+  if (contentType.includes("font") || /\.(ttf|otf|woff|woff2|eot)$/.test(lowerUrl)) {
     return "Font";
   }
 
@@ -709,35 +668,17 @@ export function getCommunicationType(entry) {
     contentType.includes("application/ogg") ||
     contentType.includes("application/x-mpegURL") ||
     contentType.includes("application/vnd.apple.mpegURL") ||
-    contentType.includes("application/dash+xml") ||
-    entry.request.url.toLowerCase().match(/\.(mp3|mp4|wav|ogg|m4a|m4v|webm|oga|ogv)$/)
-    ) {
-    return "Media";
-  }
-
-  if (
-    contentType.includes("wasm") ||
-    contentType.includes("application/wasm") ||
-    (entry.request?.url && entry.request.url.toLowerCase().endsWith('.wasm'))
+    /\.(mp3|mp4|wav|ogg|m4a|m4v|webm|oga|ogv)$/.test(lowerUrl)
   ) {
+    return "Media";
+  }
+
+  if (contentType.includes("wasm") || lowerUrl.endsWith(".wasm")) {
     return "Wasm";
   }
 
-  // Other type
-  if (contentType.includes("json")) {
-    return "Fetch/XHR";
-  } else if (contentType.includes("css")) {
-    return "CSS";
-  } else if (contentType.includes("javascript")) {
-    return "JS";
-  } else if (contentType.includes("font")) {
-    return "Font";
-  } else if (contentType.includes("image")) {
+  if (contentType.includes("image")) {
     return "Img";
-  } else if (contentType.includes("audio") || contentType.includes("video")) {
-    return "Media";
-  } else if (contentType.includes("wasm")) {
-    return "Wasm";
   }
 
   return "Other";
@@ -749,6 +690,7 @@ export function getCommunicationType(entry) {
  * @returns {string} Top-level domain
  */
 export function getTopDomain(domain) {
+  if (!domain) return "";
   const parts = domain.split(".");
   if (parts.length > 2) {
     return parts.slice(-2).join(".");
@@ -764,12 +706,8 @@ export function getTopDomain(domain) {
  */
 export function aggregateData(entries, key) {
   const aggregatedData = entries.reduce((acc, entry) => {
-    const value = entry[key].replace(/\//g, "/");
-    if (acc[value]) {
-      acc[value]++;
-    } else {
-      acc[value] = 1;
-    }
+    const value = String(entry[key] ?? "");
+    acc[value] = (acc[value] || 0) + 1;
     return acc;
   }, {});
 
@@ -820,9 +758,7 @@ export function formatToLocalTime(gmtDateString) {
     const date = new Date(gmtDateString);
     if (isNaN(date.getTime())) return "";
 
-    // Get timezone name (e.g., 'JST')
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    // Get timezone offset (e.g., '+0900')
     const offset = date.getTimezoneOffset();
     const offsetHours = Math.abs(Math.floor(offset / 60))
       .toString()
@@ -845,65 +781,55 @@ export function formatToLocalTime(gmtDateString) {
  * @returns {string} Formatted value string
  */
 export function formatPostDataValue(value) {
-  // Handle null or undefined
   if (value === null || value === undefined) {
     return "[null]";
   }
 
-  // Handle ArrayBuffer and TypedArray
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
     return "[Binary Data]";
   }
 
-  // Handle objects and arrays
   if (typeof value === "object") {
     try {
-      // For deeply nested objects, show summary only
-      if (JSON.stringify(value).length > 1000) {
+      const serialized = JSON.stringify(value, null, 2);
+      if (serialized.length > 1000) {
         return "[Complex Object]";
       }
-      return JSON.stringify(value, null, 2);
-    } catch (e) {
+      return serialized;
+    } catch {
       return "[Complex Object]";
     }
   }
 
-  // Handle long text
   if (typeof value === "string") {
-    // Try to decode potentially URL-encoded data
     try {
       const decoded = decodeURIComponent(value);
-      // Use decoded result only if different from original and readable
       if (decoded !== value && /^[\x20-\x7E\s]+$/.test(decoded)) {
         return decoded;
       }
-    } catch (e) {
-      // Use original data if decoding fails
+    } catch {
+      // keep original
     }
 
-    // Truncate text that's too long
     if (value.length > 500) {
       return value.substring(0, 500) + "... [Text Truncated]";
     }
     return value;
   }
 
-  // Convert other primitive types to string as-is
   return String(value);
 }
 
 /**
- * Normalizes POST data for display
+ * Normalizes POST data for display without duplicating parsed parameters
  * @param {Object} postData - POST data object
  * @returns {Array<{name: string, value: string}>} Normalized data array
  */
 export function normalizePostData(postData) {
   if (!postData) return [];
 
-  // Process based on mimeType
   const result = [];
 
-  // Process based on Content-Type
   if (postData.mimeType) {
     result.push({
       name: "Content-Type",
@@ -911,10 +837,17 @@ export function normalizePostData(postData) {
     });
   }
 
-  // For text/plain
-  if (postData.text) {
+  const hasParams = Array.isArray(postData.params) && postData.params.length > 0;
+
+  if (hasParams) {
+    for (const param of postData.params) {
+      result.push({
+        name: param.name ?? "",
+        value: formatPostDataValue(param.value),
+      });
+    }
+  } else if (postData.text) {
     try {
-      // Process URL-encoded data
       if (postData.mimeType?.includes("application/x-www-form-urlencoded")) {
         const params = new URLSearchParams(postData.text);
         for (const [key, value] of params) {
@@ -929,7 +862,7 @@ export function normalizePostData(postData) {
           value: formatPostDataValue(postData.text),
         });
       }
-    } catch (e) {
+    } catch {
       result.push({
         name: "Raw Data",
         value: formatPostDataValue(postData.text),
@@ -937,168 +870,273 @@ export function normalizePostData(postData) {
     }
   }
 
-  // If params exist (multipart form data, etc.)
-  if (postData.params) {
-    postData.params.forEach((param) => {
-      result.push({
-        name: param.name,
-        value: formatPostDataValue(param.value),
-      });
-    });
-  }
-
   return result;
 }
 
+const BINARY_MIME_PREFIXES = [
+  "application/octet-stream",
+  "application/x-protobuf",
+  "application/x-msgpack",
+  "application/zip",
+  "application/x-gzip",
+  "application/pdf",
+  "image/",
+  "audio/",
+  "video/",
+  "application/x-binary",
+];
+
+function detectBinaryFormat(data) {
+  if (typeof data !== "string" || data.length === 0) return null;
+  if (data.startsWith("\x1F\x8B")) return "gzip";
+  if (data.startsWith("PK\x03\x04")) return "zip";
+  if (data.startsWith("%PDF")) return "pdf";
+  if (data.startsWith("\x89PNG")) return "png";
+  if (data.startsWith("\xFF\xD8\xFF")) return "jpeg";
+  if (data.startsWith("GIF87a") || data.startsWith("GIF89a")) return "gif";
+  if (data.startsWith("\xCE\xB2\xCF\x81")) return "brotli";
+  if (data.startsWith("\x28\xB5\x2F\xFD")) return "zstd";
+  if (data.startsWith("\x5D\x00\x00")) return "lzma";
+  if (/[\x00-\x1F]/.test(data) && !/[\x20-\x7E]/.test(data)) return "protobuf";
+  return null;
+}
+
+function safeDecodeURIComponent(str) {
+  if (typeof str !== "string") return str ?? "";
+  try {
+    return decodeURIComponent(str);
+  } catch {
+    return str;
+  }
+}
 
 /**
- * Parses POST data for display and analysis
- * @param {Object} postData - POST data object
+ * Parses POST data into a clean normalized structure (without diagram-specific escaping)
+ * @param {Object} postData - Raw HAR request.postData object
  * @returns {Object|null} Parsed POST data or null
  */
 export function parsePostData(postData) {
-    if (!postData) {
-      return null;
+  if (!postData) {
+    return null;
+  }
+
+  const mimeType = postData.mimeType ? postData.mimeType.split(";")[0].trim() : "";
+
+  try {
+    const isBinaryMimeType = BINARY_MIME_PREFIXES.some((type) =>
+      mimeType.startsWith(type)
+    );
+    const binaryFormat = postData.text ? detectBinaryFormat(postData.text) : null;
+
+    if (binaryFormat || isBinaryMimeType) {
+      return {
+        mimeType,
+        text: binaryFormat ? `[${binaryFormat.toUpperCase()} Data]` : "[Binary Data]",
+        format: binaryFormat || "unknown",
+        isBinary: true,
+      };
     }
 
-    const mimeType = postData.mimeType
-      ? postData.mimeType.split(";")[0].trim()
-      : "";
-
-    // Function to detect binary data
-    const detectBinaryFormat = (data) => {
-      const signatures = {
-        // GZIP
-        gzip: data.startsWith("\x1F\x8B"),
-        // ZIP
-        zip: data.startsWith("PK\x03\x04"),
-        // PDF
-        pdf: data.startsWith("%PDF"),
-        // PNG
-        png: data.startsWith("\x89PNG"),
-        // JPEG
-        jpeg: data.startsWith("\xFF\xD8\xFF"),
-        // GIF
-        gif: data.startsWith("GIF87a") || data.startsWith("GIF89a"),
-        // Brotli
-        brotli: data.startsWith("\xCE\xB2\xCF\x81"),
-        // Zstandard
-        zstd: data.startsWith("\x28\xB5\x2F\xFD"),
-        // LZMA
-        lzma: data.startsWith("\x5D\x00\x00"),
-        // Protobuf
-        protobuf: /[\x00-\x1F]/.test(data) && !/[\x20-\x7E]/.test(data),
+    if (mimeType === "application/x-www-form-urlencoded") {
+      const rawParams = Array.isArray(postData.params) ? postData.params : null;
+      return {
+        mimeType,
+        text: postData.text ? safeDecodeURIComponent(postData.text) : "",
+        params: rawParams
+          ? rawParams.map((param) => ({
+              name: safeDecodeURIComponent(param?.name ?? ""),
+              value: safeDecodeURIComponent(param?.value ?? ""),
+            }))
+          : undefined,
       };
+    }
 
-      for (const [format, detect] of Object.entries(signatures)) {
-        if (detect) return format;
-      }
-      return null;
-    };
+    if (mimeType === "text/plain") {
+      return {
+        mimeType,
+        text: safeDecodeURIComponent(postData.text ?? ""),
+      };
+    }
 
-    // List of binary MIME types
-    const binaryMimeTypes = [
-      "application/octet-stream",
-      "application/x-protobuf",
-      "application/x-msgpack",
-      // "application/x-www-form-urlencoded",
-      "application/zip",
-      "application/x-gzip",
-      "application/pdf",
-      "image/",
-      "audio/",
-      "video/",
-      "application/x-binary",
-    ];
-
-    let requestPostData = null;
-    try {
-      // Detect binary data
-      const isBinaryMimeType = binaryMimeTypes.some((type) =>
-        mimeType.startsWith(type),
-      );
-      const binaryFormat = postData.text
-        ? detectBinaryFormat(postData.text)
-        : null;
-
-      if (binaryFormat || isBinaryMimeType) {
-        return {
-          mimeType: mimeType,
-          text: binaryFormat
-            ? `[${binaryFormat.toUpperCase()} Data]`
-            : "[Binary Data]",
-          format: binaryFormat || "unknown",
-          isBinary: true,
-        };
-      }
-
-      if (mimeType === "application/x-www-form-urlencoded") {
-        try {
-          requestPostData = {
-            mimeType: mimeType,
-            text: decodeURIComponent(postData.text),
-            params: postData.params.map((param) => ({
-              name: decodeURIComponent(param.name),
-              value: escapeForMermaid(decodeURIComponent(param.value)), // escapeForMermaidを直接使用
-            })),
-          };
-        } catch (e) {
-          requestPostData = {
-            mimeType: mimeType,
-            text: postData.text,
-            params: postData.params,
-          };
-        }
-      } else if (mimeType === "text/plain") {
-        try {
-          requestPostData = {
-            mimeType: mimeType,
-            text: escapeForMermaid(decodeURIComponent(postData.text)), // escapeForMermaidを直接使用
-          };
-        } catch (e) {
-          requestPostData = {
-            mimeType: mimeType,
-            text: escapeForMermaid(postData.text), // escapeForMermaidを直接使用
-          };
-        }
-      } else if (mimeType === "application/json") {
-        try {
-          const decodedText = decodeURIComponent(postData.text);
-          const jsonData = JSON.parse(decodedText);
-          requestPostData = {
-            mimeType: mimeType,
+    if (mimeType === "application/json") {
+      const rawText = postData.text ?? "";
+      const decodedText = safeDecodeURIComponent(rawText);
+      try {
+        const jsonData = JSON.parse(decodedText);
+        if (jsonData && typeof jsonData === "object" && !Array.isArray(jsonData)) {
+          return {
+            mimeType,
             text: decodedText,
             params: Object.entries(jsonData).map(([name, value]) => ({
-              name: decodeURIComponent(name),
-              value: escapeForMermaid(String(value)), // escapeForMermaidを直接使用
+              name: safeDecodeURIComponent(name),
+              value: typeof value === "object" ? JSON.stringify(value) : String(value ?? ""),
             })),
           };
-        } catch (error) {
-          requestPostData = {
-            mimeType: mimeType,
-            text: postData.text,
-            error: true,
-          };
         }
-      } else {
-        if (mimeType === "" || mimeType === null) {
-          requestPostData = null;
-        } else {
-          requestPostData = {
-            mimeType: mimeType,
-            text: "[Unsupported Data Type]",
-            isUnsupported: true,
-          };
-        }
+        return {
+          mimeType,
+          text: decodedText,
+        };
+      } catch {
+        return {
+          mimeType,
+          text: rawText,
+          error: true,
+        };
       }
-    } catch (e) {
-      console.error("Error in parsePostData:", e);
+    }
+
+    if (Array.isArray(postData.params) && postData.params.length > 0) {
       return {
-        mimeType: mimeType,
-        text: "[Parse Error]",
-        error: true,
+        mimeType,
+        params: postData.params.map((p) => ({
+          name: p?.name ?? "",
+          value: p?.value ?? "",
+        })),
       };
     }
 
-    return requestPostData;
+    if (!mimeType) {
+      return postData.text ? { mimeType: "", text: String(postData.text) } : null;
+    }
+
+    return {
+      mimeType,
+      text: postData.text ? String(postData.text) : "[Unsupported Data Type]",
+      isUnsupported: !postData.text,
+    };
+  } catch (e) {
+    console.error("Error in parsePostData:", e);
+    return {
+      mimeType,
+      text: "[Parse Error]",
+      error: true,
+    };
   }
+}
+
+/**
+ * Returns a stable unique identifier for an entry.
+ * Prefers uniqueEntryId when available; falls back to composite key for raw test mocks.
+ * @param {Object} entry - HAR entry
+ * @returns {string} Unique entry identifier
+ */
+export function getEntryId(entry) {
+  if (!entry) return "";
+  if (entry.uniqueEntryId !== undefined && entry.uniqueEntryId !== null) {
+    return String(entry.uniqueEntryId);
+  }
+  return [
+    entry.pageref || "no-page",
+    entry.url || "",
+    entry.timestamp || "",
+    entry.startedDateTime || "",
+  ].join("|");
+}
+
+/**
+ * Checks whether a header value is a primitive displayable value
+ * @param {*} value
+ * @returns {boolean}
+ */
+export function isDisplayableValue(value) {
+  return (
+    value !== null &&
+    value !== undefined &&
+    typeof value !== "object" &&
+    !ArrayBuffer.isView(value)
+  );
+}
+
+/**
+ * Safely formats a header value to string without debug logging
+ * @param {*} value
+ * @returns {string}
+ */
+export function formatHeaderValue(value) {
+  if (!isDisplayableValue(value)) {
+    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+      return "[Binary Data]";
+    }
+    if (typeof value === "object") {
+      try {
+        return JSON.stringify(value);
+      } catch {
+        return "[Complex Object]";
+      }
+    }
+    return "[Unknown Data Type]";
+  }
+  return String(value);
+}
+
+/**
+ * Normalizes headers into an array of {name, value} objects excluding Cookie/Set-Cookie
+ * @param {Array|Object} headers
+ * @returns {Array<{name: string, value: string}>}
+ */
+export function normalizeHeaders(headers) {
+  if (!headers) return [];
+  if (Array.isArray(headers)) {
+    return headers.filter((header) => {
+      const headerName = header?.name?.toLowerCase();
+      return headerName && headerName !== "cookie" && headerName !== "set-cookie";
+    });
+  }
+  if (typeof headers === "object") {
+    return Object.entries(headers)
+      .filter(([name]) => {
+        const headerName = name.toLowerCase();
+        return headerName !== "cookie" && headerName !== "set-cookie";
+      })
+      .map(([name, value]) => ({
+        name,
+        value: formatHeaderValue(value),
+      }));
+  }
+  return [];
+}
+
+const TIMING_PHASES = [
+  "blocked",
+  "dns",
+  "connect",
+  "ssl",
+  "send",
+  "wait",
+  "receive",
+];
+
+/**
+ * Calculates timing bar width percentage (0..100)
+ * @param {number} timing - Phase timing in ms
+ * @param {number} totalTime - Total entry time in ms
+ * @returns {number}
+ */
+export function calculateTimingBarWidth(timing, totalTime) {
+  if (!timing || timing < 0 || !totalTime || totalTime <= 0) return 0;
+  return Math.min((timing / totalTime) * 100, 100);
+}
+
+/**
+ * Calculates timing bar start offset percentage (0..100)
+ * @param {Object} timings - Timings object
+ * @param {string} phase - Target phase name
+ * @param {number} totalTime - Total entry time in ms
+ * @returns {number}
+ */
+export function calculateTimingBarLeft(timings, phase, totalTime) {
+  if (!timings || !totalTime || totalTime <= 0) return 0;
+  const phaseIndex = TIMING_PHASES.indexOf(phase);
+  if (phaseIndex <= 0) return 0;
+
+  let left = 0;
+  for (let i = 0; i < phaseIndex; i++) {
+    const val = timings[TIMING_PHASES[i]];
+    if (val >= 0) {
+      left += val;
+    }
+  }
+
+  return Math.min((left / totalTime) * 100, 100);
+}

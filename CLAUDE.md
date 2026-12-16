@@ -26,15 +26,17 @@ pnpm preview      # Preview production build
 ## Architecture Overview
 
 ### Component Structure
-- `/src/lib/components/` - Reusable Svelte components
-  - Entry components: `EntryRowGeneral.svelte`, `EntryRowCache.svelte`, etc.
-  - Table components: `EntryDetailTable.svelte`, `EntryCacheTable.svelte`, etc.
-  - UI components: `FilterModal.svelte`, `ExportModal.svelte`, etc.
+- `/src/lib/components/` - Reusable Svelte 5 (Runes) components
+  - Table & Virtualization: `EntryDetailTable.svelte`, `EntryCacheTable.svelte`, `VirtualEntryList.svelte`
+  - Row & Detail components: `EntryRowGeneral.svelte`, `EntryRowCache.svelte`, `EntryDetailPanel.svelte`, `WaterfallBar.svelte`
+  - Filter components: `FilterBar.svelte`, `FilterDropdown.svelte`
+  - Tab & Chart components: `SequenceTab.svelte`, `CookieTab.svelte`, `StatisticsTab.svelte`, `PieChart.svelte`, `SequenceExport.svelte`
 
 ### Core Utilities
-- `/src/lib/utils.js` - Main utility functions for HAR data processing
-- `/src/lib/harValidator.js` - HAR file validation and parsing
-- `/src/lib/cdnAnalyzer.js` - CDN detection and analysis
+- `/src/lib/harProcessor.js` - Unified HAR entry normalization, single-pass aggregation, filtering, and waterfall bounds calculation
+- `/src/lib/utils.js` - Shared formatting, parsing, header/postData normalization, and CSV export helpers
+- `/src/lib/harValidator.js` - HAR file validation and JSON parsing
+- `/src/lib/cdnAnalyzer.js` - CDN detection and cache status analysis
 - `/src/lib/chartUtils.js` - Chart data transformation utilities
 - `/src/lib/sequenceDiagramGenerator.js` - Mermaid/PlantUML diagram generation
 
@@ -48,8 +50,8 @@ Tests use Vitest with JSDOM environment. Component tests are in `/tests/unit/com
 ## Build System
 
 The build process has two key steps:
-1. `build.js` - Updates version numbers in `package.json`, `manifest.json`, and `+layout.svelte`
-2. Vite build with Chrome extension adapter (configured in `svelte.config.js`)
+1. `build.js` - Syncs version number from `package.json` to `static/manifest.json`
+2. Vite build with Chrome extension adapter (`svelte.config.js`), injecting `__APP_VERSION__` and `__BUILD_TIMESTAMP__` via `vite.config.js`
 
 ## Key Features to Consider
 

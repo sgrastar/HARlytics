@@ -161,5 +161,27 @@ describe('Filter Tests', () => {
         expect(typeExists).toBeTruthy();
       });
     });
+
+    it('should keep dropdown open during hover transition and support click-to-pin', async () => {
+      const methodFilter = component.getByTestId('method-filter');
+      await fireEvent.mouseEnter(methodFilter);
+      expect(methodFilter.querySelector('input[type="checkbox"]')).toBeTruthy();
+
+      // Mouse leave must not close immediately (grace delay allows moving cursor downward)
+      await fireEvent.mouseLeave(methodFilter);
+      expect(methodFilter.querySelector('input[type="checkbox"]')).toBeTruthy();
+
+      // Re-entering cancels close timer; clicking button pins it open across mouseleave + delay
+      await fireEvent.mouseEnter(methodFilter);
+      const button = methodFilter.querySelector('button');
+      await fireEvent.click(button);
+      await fireEvent.mouseLeave(methodFilter);
+      await new Promise(resolve => setTimeout(resolve, 320));
+      expect(methodFilter.querySelector('input[type="checkbox"]')).toBeTruthy();
+
+      // Pressing Escape closes pinned dropdown
+      await fireEvent.keyDown(document, { key: 'Escape' });
+      expect(methodFilter.querySelector('input[type="checkbox"]')).toBeFalsy();
+    });
   });
 });

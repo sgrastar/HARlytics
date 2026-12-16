@@ -6,28 +6,36 @@
     WindowSolid,
   } from "flowbite-svelte-icons";
 
-  // Props
-  export let logFilename = "";
+  let { logFilename = "" } = $props();
 
-  // State variables
-  let imageFormat = "png";
-  let sizeMode = "auto";
-  let customSize = 1080;
-  let backgroundColor = "transparent"; // Changed from isTransparent to backgroundColor
-  let filename = `Sequence_${logFilename || "diagram"}.png`;
+  let imageFormat = $state("png");
+  let sizeMode = $state("auto");
+  let customSize = $state(1080);
+  let backgroundColor = $state("transparent");
+  // svelte-ignore state_referenced_locally
+  let filename = $state(`Sequence_${logFilename || "diagram"}.png`);
 
-  // For copy status feedback
-  let copyStatus = "";
-  let copyStatusTimeout;
+  let copyStatus = $state("");
+  let copyStatusTimeout = null;
 
-  // Update filename when format changes
-  $: {
-    if (filename) {
-      filename = filename.replace(/\.(png|svg)$/, `.${imageFormat}`);
+  // Track changes to logFilename when a new HAR file is loaded
+  // svelte-ignore state_referenced_locally
+  let prevLogFilename = logFilename;
+  $effect(() => {
+    if (logFilename !== prevLogFilename) {
+      prevLogFilename = logFilename;
+      filename = `Sequence_${logFilename || "diagram"}.${imageFormat}`;
     }
-  }
+  });
 
-  // Get image blob with current settings
+  // Update file extension whenever imageFormat changes
+  $effect(() => {
+    const ext = imageFormat;
+    if (filename && !filename.endsWith(`.${ext}`)) {
+      filename = filename.replace(/\.(png|svg)$/, `.${ext}`);
+    }
+  });
+
   async function getImageBlob() {
     const svg = document.querySelector("#graph svg");
     if (!svg) return null;
@@ -35,56 +43,58 @@
     const svgData = new XMLSerializer().serializeToString(svg);
 
     if (imageFormat === "svg") {
-      // For SVG, fix the MIME type
       return new Blob([svgData], { type: "image/svg+xml" });
-    } else {
-      // PNG processing unchanged
-      return new Promise((resolve) => {
-        const canvas = document.createElement("canvas");
-        const svgSize = svg.getBoundingClientRect();
-
-        let width = svgSize.width;
-        let height = svgSize.height;
-        const aspectRatio = width / height;
-
-        if (sizeMode === "width") {
-          width = customSize;
-          height = width / aspectRatio;
-        } else if (sizeMode === "height") {
-          height = customSize;
-          width = height * aspectRatio;
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-
-        const ctx = canvas.getContext("2d");
-        
-        // Apply the selected background color
-        if (backgroundColor !== "transparent") {
-          if (backgroundColor === "white") {
-            ctx.fillStyle = "#fff";
-          } else if (backgroundColor === "dark") {
-            ctx.fillStyle = "rgb(17,24,39)";
-          } else if (backgroundColor === "black") {
-            ctx.fillStyle = "#000";
-          }
-          ctx.fillRect(0, 0, width, height);
-        }
-
-        const image = new Image();
-        image.onload = () => {
-          ctx.drawImage(image, 0, 0, width, height);
-          canvas.toBlob((blob) => resolve(blob), "image/png");
-        };
-
-        const base64Data = btoa(unescape(encodeURIComponent(svgData)));
-        image.src = `data:image/svg+xml;base64,${base64Data}`;
-      });
     }
+
+    return new Promise((resolve) => {
+      const canvas = document.createElement("canvas");
+      const svgSize = svg.getBoundingClientRect();
+
+      let width = svgSize.width || 800;
+      let height = svgSize.height || 600;
+      const aspectRatio = width / height;
+
+      if (sizeMode === "width") {
+        width = customSize;
+        height = width / aspectRatio;
+      } else if (sizeMode === "height") {
+        height = customSize;
+        width = height * aspectRatio;
+      }
+
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext("2d");
+
+      if (backgroundColor !== "transparent") {
+        if (backgroundColor === "white") {
+          ctx.fillStyle = "#fff";
+        } else if (backgroundColor === "dark") {
+          ctx.fillStyle = "rgb(17,24,39)";
+        } else if (backgroundColor === "black") {
+          ctx.fillStyle = "#000";
+        }
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      const image = new Image();
+      image.onload = () => {
+        ctx.drawImage(image, 0, 0, width, height);
+        canvas.toBlob((blob) => resolve(blob), "image/png");
+      };
+      image.onerror = () => resolve(null);
+
+      const bytes = new TextEncoder().encode(svgData);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const base64Data = btoa(binary);
+      image.src = `data:image/svg+xml;base64,${base64Data}`;
+    });
   }
 
-  // Export diagram function
   async function exportDiagram() {
     const blob = await getImageBlob();
     if (!blob) return;
@@ -99,18 +109,15 @@
     URL.revokeObjectURL(url);
   }
 
-  // Copy to clipboard function
   async function copyToClipboard() {
     try {
       const svg = document.querySelector("#graph svg");
       if (!svg) return;
 
       if (imageFormat === "svg") {
-        // For SVG, copy as text
         const svgData = new XMLSerializer().serializeToString(svg);
         await navigator.clipboard.writeText(svgData);
       } else {
-        // For PNG, copy as image
         const blob = await getImageBlob();
         if (!blob) return;
         await navigator.clipboard.write([
@@ -127,33 +134,28 @@
     }
   }
 
-  // Show preview in new tab
   async function showPreview() {
     const svg = document.querySelector("#graph svg");
     if (!svg) return;
 
     if (imageFormat === "svg") {
-      // For SVG, open directly as HTML in new tab
       const svgData = new XMLSerializer().serializeToString(svg);
-      const html = `
-            <!DOCTYPE html>
-            <html>
-                <head>
-                <title>SVG Preview</title>
-                <style>
-                    body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-                    svg { max-width: 100%; height: auto; }
-                </style>
-                </head>
-                <body>${svgData}</body>
-            </html>
-            `;
+      const html = `<!DOCTYPE html>
+<html>
+  <head>
+    <title>SVG Preview</title>
+    <style>
+      body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+      svg { max-width: 100%; height: auto; }
+    </style>
+  </head>
+  <body>${svgData}</body>
+</html>`;
       const blob = new Blob([html], { type: "text/html" });
       const url = URL.createObjectURL(blob);
       window.open(url, "_blank");
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } else {
-      // For PNG, use conventional method
       const blob = await getImageBlob();
       if (!blob) return;
       const url = URL.createObjectURL(blob);
@@ -162,7 +164,6 @@
     }
   }
 
-  // Show copy status feedback
   function showCopyStatus(status) {
     copyStatus = status;
     clearTimeout(copyStatusTimeout);
@@ -172,13 +173,9 @@
   }
 </script>
 
-<div class="">
-  <div
-    class="grid grid-cols-2 p-2"
-    style="display: flex; flex-direction: column;"
-  >
-    <!-- Left column -->
-    <div style="display: flex; flex-direction: column;">
+<div>
+  <div class="flex flex-col p-2">
+    <div class="flex flex-col">
       <div class="mb-3">
         <Label class="mb-2">Export Format</Label>
         <div class="flex gap-4">
@@ -212,7 +209,7 @@
       {/if}
     </div>
 
-    <div style="display: flex; flex-direction: column;">
+    <div class="flex flex-col">
       {#if imageFormat === "png"}
         <div class="mb-2">
           <Label class="mb-2">Size</Label>
@@ -239,10 +236,7 @@
     </div>
   </div>
 
-  <div
-    class="mb-5 flex gap-2"
-    style="display: flex; flex-direction: column; align-content: center; flex-wrap: wrap;"
-  >
+  <div class="mb-5 flex flex-col flex-wrap content-center gap-2">
     <Button size="xs" color="light" onclick={copyToClipboard}>
       <FileCopySolid class="w-4 h-4 me-2" />{copyStatus || "Copy to Clipboard"}
     </Button>
@@ -252,10 +246,7 @@
     </Button>
 
     <Button size="sm" onclick={exportDiagram}>
-      <DownloadSolid class="w-4 h-4 me-2" />Export to {imageFormat ==
-      "png"
-        ? "PNG"
-        : "SVG"} file
+      <DownloadSolid class="w-4 h-4 me-2" />Export to {imageFormat === "png" ? "PNG" : "SVG"} file
     </Button>
   </div>
 </div>

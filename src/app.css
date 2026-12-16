@@ -1,3 +1,9 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Reset HTML5 [popover] User-Agent `inset: 0; margin: auto;` in Tailwind v3 so Floating UI (Flowbite Tooltip/Popover) positions accurately */
+[popover] {
+  margin: 0;
+  inset: auto;
+}

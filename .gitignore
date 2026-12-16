@@ -15,4 +15,5 @@ vite.config.ts.timestamp-*
 /.claude
 ff-build.zip
 /docs
+/.mutator
 
