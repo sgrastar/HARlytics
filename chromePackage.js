@@ -1,4 +1,4 @@
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import { createWriteStream } from 'fs';
 import { resolve } from 'path';
 
@@ -6,7 +6,7 @@ const folderName = './build';
 const zipName = 'extension.zip';
 
 const output = createWriteStream(resolve(zipName));
-const archive = archiver('zip', {
+const archive = new ZipArchive({
     zlib: { level: 9 } // Maximum compression
 });
 
@@ -22,5 +22,11 @@ archive.on('error', (err) => {
     process.exit(1);
 });
 
-archive.directory(folderName, false);
+archive.directory(folderName, false, (entry) => {
+    const normalizedName = (entry?.name || '').replace(/\\/g, '/');
+    if (normalizedName === 'samples' || normalizedName.startsWith('samples/')) {
+        return false;
+    }
+    return entry;
+});
 await archive.finalize();

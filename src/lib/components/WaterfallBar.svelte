@@ -1,61 +1,78 @@
 <script>
-  export let entry;
-  export let entries = [];
-  export let hasPageInfo = false;
-  export let formatTime; // Add time format function
+  let {
+    entry,
+    baseTime = undefined,
+    totalDuration = undefined,
+    entries = [],
+    hasPageInfo = false,
+    formatTime = (t) => `${Number(t).toFixed(1)} ms`,
+  } = $props();
 
-  // Get base time per page
-  $: pageEntries =
-    hasPageInfo && entry?.pageref
-      ? entries.filter((e) => e.pageref === entry.pageref)
-      : entries;
+  let tooltipVisible = $state(false);
+  let container = $state(null);
 
-  // Get the first request time within the page as base time
-  $: baseTime = Math.min(
-    ...pageEntries.map((e) => new Date(e.startedDateTime).getTime()),
+  // Use precomputed parent bounds when provided (O(1), zero array references);
+  // fall back to loop-based calculation only when rendered standalone (e.g. unit tests)
+  const fallbackBounds = $derived.by(() => {
+    if (baseTime !== undefined && totalDuration !== undefined) {
+      return { baseTime, totalDuration };
+    }
+
+    const list =
+      hasPageInfo && entry?.pageref
+        ? entries.filter((e) => e.pageref === entry.pageref)
+        : entries;
+
+    if (!list || list.length === 0) {
+      const entryMs =
+        typeof entry?.startTimeMs === "number"
+          ? entry.startTimeMs
+          : new Date(entry?.startedDateTime || 0).getTime();
+      return { baseTime: entryMs || 0, totalDuration: entry?.time || 1 };
+    }
+
+    let minStart = Infinity;
+    let maxEnd = -Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const start =
+        typeof item.startTimeMs === "number" && item.startTimeMs > 0
+          ? item.startTimeMs
+          : new Date(item.startedDateTime).getTime();
+      if (isNaN(start)) continue;
+      const end = start + (item.time || 0);
+      if (start < minStart) minStart = start;
+      if (end > maxEnd) maxEnd = end;
+    }
+
+    if (!Number.isFinite(minStart)) {
+      return { baseTime: 0, totalDuration: 1 };
+    }
+    return {
+      baseTime: minStart,
+      totalDuration: Math.max(maxEnd - minStart, 0),
+    };
+  });
+
+  const resolvedBaseTime = $derived(fallbackBounds.baseTime);
+  const resolvedTotalDuration = $derived(fallbackBounds.totalDuration);
+
+  const entryStartMs = $derived(
+    typeof entry?.startTimeMs === "number" && entry.startTimeMs > 0
+      ? entry.startTimeMs
+      : new Date(entry?.startedDateTime || 0).getTime()
   );
 
-  // Calculate total time span within the page
-  $: totalDuration = Math.max(
-    ...pageEntries.map(
-      (e) => new Date(e.startedDateTime).getTime() + e.time - baseTime,
-    ),
+  const entryStartPosition = $derived(
+    resolvedTotalDuration > 0
+      ? Math.min(
+          Math.max(((entryStartMs - resolvedBaseTime) / resolvedTotalDuration) * 100, 0),
+          100
+        )
+      : 0
   );
 
-  // Calculate entry start position (limited to not exceed 100%)
-  $: entryStartPosition = Math.min(
-    ((new Date(entry.startedDateTime).getTime() - baseTime) / totalDuration) *
-      100,
-    100,
-  );
-
-  // Calculate bar width (limited to not exceed 100% minus start position)
-  function calculateBarWidth(duration) {
-    const width = (duration / totalDuration) * 100;
-    const remainingSpace = 100 - entryStartPosition;
-    return Math.min(width, remainingSpace);
-  }
-
-  // Calculate hover info display position
-  let tooltipVisible = false;
-  let container;
-
-  function handleMouseMove(event) {
-    tooltipVisible = true;
-    // Simplify mouse position calculation
-    const rect = container.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-
-    // Set position using CSS custom property
-    container.style.setProperty("--tooltip-x", `${x}px`);
-  }
-
-  function handleMouseLeave() {
-    tooltipVisible = false;
-  }
-
-  // Get and validate each timing value
-  $: timings = {
+  const timings = $derived({
     blocked: entry?.timings?.blocked >= 0 ? entry.timings.blocked : 0,
     dns: entry?.timings?.dns >= 0 ? entry.timings.dns : 0,
     connect: entry?.timings?.connect >= 0 ? entry.timings.connect : 0,
@@ -63,45 +80,42 @@
     send: entry?.timings?.send >= 0 ? entry.timings.send : 0,
     wait: entry?.timings?.wait >= 0 ? entry.timings.wait : 0,
     receive: entry?.timings?.receive >= 0 ? entry.timings.receive : 0,
-  };
+  });
 
-  // Calculate start position for each phase (relative position from entry start)
-  $: startPositions = {
-    blocked: 0,
-    dns: Math.min(timings.blocked, totalDuration),
-    connect: Math.min(timings.blocked + timings.dns, totalDuration),
-    ssl: Math.min(
-      timings.blocked + timings.dns + timings.connect,
-      totalDuration,
-    ),
-    send: Math.min(
-      timings.blocked + timings.dns + timings.connect + timings.ssl,
-      totalDuration,
-    ),
-    wait: Math.min(
-      timings.blocked +
-        timings.dns +
-        timings.connect +
-        timings.ssl +
-        timings.send,
-      totalDuration,
-    ),
-    receive: Math.min(
-      timings.blocked +
-        timings.dns +
-        timings.connect +
-        timings.ssl +
-        timings.send +
-        timings.wait,
-      totalDuration,
-    ),
-  };
+  const startPositions = $derived.by(() => {
+    const dur = resolvedTotalDuration;
+    const afterBlocked = timings.blocked;
+    const afterDns = afterBlocked + timings.dns;
+    const afterConnect = afterDns + timings.connect;
+    const afterSsl = afterConnect + timings.ssl;
+    const afterSend = afterSsl + timings.send;
+    const afterWait = afterSend + timings.wait;
 
-  // Function to calculate timing bar display
+    return {
+      blocked: 0,
+      dns: Math.min(afterBlocked, dur),
+      connect: Math.min(afterDns, dur),
+      ssl: Math.min(afterConnect, dur),
+      send: Math.min(afterSsl, dur),
+      wait: Math.min(afterSend, dur),
+      receive: Math.min(afterWait, dur),
+    };
+  });
+
+  export function calculateBarWidth(duration) {
+    if (!resolvedTotalDuration || resolvedTotalDuration <= 0 || duration <= 0) return 0;
+    const width = (duration / resolvedTotalDuration) * 100;
+    const remainingSpace = 100 - entryStartPosition;
+    return Math.min(width, remainingSpace);
+  }
+
   function calculateBarPosition(startPos, duration) {
+    if (!resolvedTotalDuration || resolvedTotalDuration <= 0) {
+      return { left: "0%", width: "0%" };
+    }
     const left = Math.min(
-      entryStartPosition + (startPos / totalDuration) * 100,
-      100,
+      entryStartPosition + (startPos / resolvedTotalDuration) * 100,
+      100
     );
     const width = Math.min(calculateBarWidth(duration), 100 - left);
     return {
@@ -109,22 +123,28 @@
       width: `${width}%`,
     };
   }
+
+  function handleMouseMove(event) {
+    tooltipVisible = true;
+    if (container) {
+      const rect = container.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      container.style.setProperty("--tooltip-x", `${x}px`);
+    }
+  }
+
+  function handleMouseLeave() {
+    tooltipVisible = false;
+  }
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="waterfall-container bg-gray-200 dark:bg-gray-700"
   bind:this={container}
-  on:mousemove={handleMouseMove}
-  on:mouseleave={handleMouseLeave}
+  onmousemove={handleMouseMove}
+  onmouseleave={handleMouseLeave}
 >
-  <!-- <div class="absolute inset-0 grid" style="grid-template-columns: repeat(20, 1fr)">
-        {#each Array(20) as _, i}
-            <div class="h-full border-r border-gray-200"></div>
-        {/each}
-    </div> -->
-
-  <!-- Timing bars -->
   {#if timings.blocked > 0}
     {@const pos = calculateBarPosition(startPositions.blocked, timings.blocked)}
     <div
@@ -205,69 +225,18 @@
   .absolute {
     position: absolute;
   }
-  /* .relative {
-      position: relative;
-    } */
+
   .h-full {
     height: 100%;
   }
-  /* .w-full {
-      width: 100%;
-    }
-    .h-4 {
-      height: 1rem;
-    }
-    .bg-gray-100 {
-      background-color: #f3f4f6;
-    }
-    .rounded {
-      border-radius: 0.25rem;
-    }
-    .overflow-hidden {
-      overflow: hidden;
-    }
-    .inset-0 {
-      top: 0;
-      right: 0;
-      bottom: 0;
-      left: 0;
-    }
-    .grid {
-      display: grid;
-    }
-    .border-r {
-      border-right-width: 1px;
-    }
-    .border-gray-200 {
-      border-color: #e5e7eb;
-    } */
 
   .waterfall-container {
     position: relative;
     width: 100%;
     height: 1rem;
-    /* background-color: #f3f4f6; */
     border-radius: 0.25rem;
     --tooltip-x: 0px;
-    /* overflow: hidden;  Prevent overflow */
   }
-  /* 
-    .grid-lines {
-        position: absolute;
-        inset: 0;
-        display: grid;
-        grid-template-columns: repeat(20, 1fr);
-    }
-
-    .grid-line {
-        height: 100%;
-        border-right: 1px solid #e5e7eb;
-    }
-
-    .timing-bar {
-        position: absolute;
-        height: 100%;
-    } */
 
   .tooltip {
     position: absolute;
@@ -295,8 +264,6 @@
     align-items: center;
   }
 
-  /* Color definitions */
-  /* .blocked { background-color: #9ca3af; } */
   .dns {
     color: #60a5fa;
   }
@@ -316,7 +283,6 @@
     color: #3b82f6;
   }
 
-  /* Divider lines */
   .tooltip span:not(:last-child)::after {
     content: "|";
     margin-left: 8px;

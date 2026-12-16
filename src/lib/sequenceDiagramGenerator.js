@@ -29,7 +29,10 @@ export function generateMermaidHeaderAndTitle(
 ) {
   let mermaidCode = "sequenceDiagram\n";
   if (addTitle && sequenceTitle) {
-    mermaidCode += `title: ${sequenceTitle}\n`;
+    const safeTitle = String(sequenceTitle)
+      .replace(/([#;])/g, (ch) => (ch === "#" ? "#35;" : "#59;"))
+      .replace(/[\r\n]+/g, " ");
+    mermaidCode += `title: ${safeTitle}\n`;
   }
   if (addAutoNumber) {
     mermaidCode += "autonumber\n";
@@ -99,9 +102,9 @@ export function generateMermaidRequest(
   
   // Add Sec-Fetch-Mode if selected
   if (reqShowSecFetchMode) {
-    // Find the Sec-Fetch-Mode header
-    const secFetchMode = entry.requestHeaderAll.find(
-      header => header.name.toLowerCase() === 'sec-fetch-mode'
+    const headers = entry.requestHeaderAll || [];
+    const secFetchMode = headers.find(
+      header => header.name?.toLowerCase() === 'sec-fetch-mode'
     )?.value || 'n/a';
     requestParts.push(`fetch-mode:${secFetchMode}`);
   }
@@ -312,7 +315,10 @@ export function generateMermaidPostData(
     }
 
     // MIMEタイプは常に表示し、パラメータがある場合のみ改行を追加
-    return `note over ${escapeForMermaid(entry.domain)}: [postData] ${mimeType}${postDataString ? '<br>' + postDataString : ''}\n`;
+    const safeMimeType = String(mimeType).replace(/([#;])/g, (ch) =>
+      ch === "#" ? "#35;" : "#59;"
+    );
+    return `note over ${escapeForMermaid(entry.domain)}: [postData] ${safeMimeType}${postDataString ? '<br>' + postDataString : ''}\n`;
 
   } catch (error) {
     console.error('Error in generateMermaidPostData:', error);
@@ -384,7 +390,7 @@ export function generateMermaidRequestCookies(
       cookieString = entry.requestCookies
         .map((cookie) => {
           const lines = splitByLength(`${cookie.name}: ${cookie.value}`, 50);
-          return escapeForMermaid(lines.join("<br>"));
+          return lines.map((line) => escapeForMermaid(line)).join("<br>");
         })
         .join("<br>");
     }
@@ -509,7 +515,7 @@ export function generateMermaidResponseCookies(
       cookieString = entry.responseCookies
         .map((cookie) => {
           const lines = splitByLength(`${cookie.name}: ${cookie.value}`, 50);
-          return escapeForMermaid(lines.join("<br>"));
+          return lines.map((line) => escapeForMermaid(line)).join("<br>");
         })
         .join("<br>");
     }
@@ -608,9 +614,9 @@ export function generatePlantUMLRequest(
   
   // Add Sec-Fetch-Mode if selected
   if (reqShowSecFetchMode) {
-    // Find the Sec-Fetch-Mode header
-    const secFetchMode = entry.requestHeaderAll.find(
-      header => header.name.toLowerCase() === 'sec-fetch-mode'
+    const headers = entry.requestHeaderAll || [];
+    const secFetchMode = headers.find(
+      header => header.name?.toLowerCase() === 'sec-fetch-mode'
     )?.value || 'n/a';
     
     requestParts.push(`fetch-mode:${secFetchMode}`);
@@ -894,4 +900,151 @@ export function generatePlantUMLResponseCookies(
     return `note over Browser: **[Response Cookies]**\\n${cookieString}\n`;
   }
   return "";
+}
+
+/**
+ * Builds a complete Mermaid sequence diagram string from entries and settings
+ * @param {Array} entries - Filtered HAR entries
+ * @param {Object} settings - Sequence diagram display settings
+ * @param {Function} formatTimeFn - Time formatter
+ * @param {Function} formatBytesFn - Bytes formatter
+ * @returns {string} Complete Mermaid diagram code
+ */
+export function buildMermaidSequence(entries, settings, formatTimeFn, formatBytesFn) {
+  if (!entries || entries.length === 0) return "";
+
+  const chunks = [
+    generateMermaidHeaderAndTitle(
+      settings.addTitle,
+      settings.sequenceTitle,
+      settings.addAutoNumber
+    ),
+  ];
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    chunks.push(
+      generateMermaidRequest(
+        entry,
+        settings.addLifeline,
+        settings.reqShowMethod,
+        settings.reqShowPath,
+        settings.reqShowScheme,
+        settings.reqShowSecFetchMode
+      ),
+      generateMermaidQueryString(
+        entry,
+        settings.addRequestQueryString,
+        settings.truncateQueryStrings,
+        settings.truncateQueryStringsLength
+      ),
+      generateMermaidPostData(
+        entry,
+        settings.addRequestPostData,
+        settings.truncatePostData,
+        settings.truncatePostDataLength
+      ),
+      generateMermaidRequestCookies(
+        entry,
+        settings.addRequestCookies,
+        settings.truncateReqCookie,
+        settings.truncateReqCookieLength
+      ),
+      generateMermaidResponse(
+        entry,
+        settings.addLifeline,
+        settings.resShowStatus,
+        settings.resShowMimeType,
+        settings.resShowPriority,
+        settings.resShowTimeFormatted,
+        settings.resShowTimeMs,
+        settings.resShowSizeFormatted,
+        settings.resShowSizeBytes,
+        formatTimeFn,
+        formatBytesFn
+      ),
+      generateMermaidResponseCookies(
+        entry,
+        settings.addResponseCookies,
+        settings.truncateResCookie,
+        settings.truncateResCookieLength
+      )
+    );
+  }
+
+  return chunks.join("");
+}
+
+/**
+ * Builds a complete PlantUML sequence diagram string from entries and settings
+ * @param {Array} entries - Filtered HAR entries
+ * @param {Object} settings - Sequence diagram display settings
+ * @param {Function} formatTimeFn - Time formatter
+ * @param {Function} formatBytesFn - Bytes formatter
+ * @returns {string} Complete PlantUML diagram code
+ */
+export function buildPlantUMLSequence(entries, settings, formatTimeFn, formatBytesFn) {
+  if (!entries || entries.length === 0) return "";
+
+  const chunks = [
+    generatePlantUMLHeaderAndTitle(
+      settings.addTitle,
+      settings.sequenceTitle,
+      settings.addAutoNumber
+    ),
+  ];
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    chunks.push(
+      generatePlantUMLRequest(
+        entry,
+        settings.addLifeline,
+        settings.reqShowMethod,
+        settings.reqShowPath,
+        settings.reqShowScheme,
+        settings.reqShowSecFetchMode
+      ),
+      generatePlantUMLQueryString(
+        entry,
+        settings.addRequestQueryString,
+        settings.truncateQueryStrings,
+        settings.truncateQueryStringsLength
+      ),
+      generatePlantUMLPostData(
+        entry,
+        settings.addRequestPostData,
+        settings.truncatePostData,
+        settings.truncatePostDataLength
+      ),
+      generatePlantUMLRequestCookies(
+        entry,
+        settings.addRequestCookies,
+        settings.truncateReqCookie,
+        settings.truncateReqCookieLength
+      ),
+      generatePlantUMLResponse(
+        entry,
+        settings.addLifeline,
+        settings.resShowStatus,
+        settings.resShowMimeType,
+        settings.resShowPriority,
+        settings.resShowTimeFormatted,
+        settings.resShowTimeMs,
+        settings.resShowSizeFormatted,
+        settings.resShowSizeBytes,
+        formatTimeFn,
+        formatBytesFn
+      ),
+      generatePlantUMLResponseCookies(
+        entry,
+        settings.addResponseCookies,
+        settings.truncateResCookie,
+        settings.truncateResCookieLength
+      )
+    );
+  }
+
+  chunks.push("@enduml");
+  return chunks.join("");
 }

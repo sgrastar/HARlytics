@@ -1,89 +1,114 @@
 <script>
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import {
-    formatTimestamp,
     truncateText,
-    httpStatusCSSClass,
     formatTime,
-    getHttpStatusDescription,
     formatBytes,
-    formatGMTtoUTC,
-    formatToLocalTime,
-    formatPostDataValue,
-    normalizePostData,
     exportToCSV,
+    getEntryId,
   } from "$lib/utils";
   import { Button, Card, Radio, Tooltip } from "flowbite-svelte";
   import { FileCsvOutline, QuestionCircleSolid } from "flowbite-svelte-icons";
-
   import EntryRowCache from "$lib/components/EntryRowCache.svelte";
-  import VirtualList from "svelte-tiny-virtual-list";
+  import VirtualEntryList from "$lib/components/VirtualEntryList.svelte";
 
-  export let entries = [];
-  export let pages = [];
-  export let logFilename;
-  export let isPathTruncated = true;
-  export let isDomainTruncated = true;
-  export let displayMode= "cacheStatus";
+  let {
+    entries = [],
+    pages = [],
+    logFilename = "",
+    isPathTruncated = $bindable(true),
+    isDomainTruncated = $bindable(true),
+    displayMode = $bindable("cacheStatus"),
+  } = $props();
 
-  let viewMode = "entry";
-  let showByPage = false;
+  const ROW_BASE_HEIGHT = 27;
+  const DEFAULT_EXPANDED_PANEL_HEIGHT = 340;
+  const VIRTUALIZE_THRESHOLD = 100;
 
-  let windowWidth;
+  let viewMode = $state("entry");
 
-  // Equivalent to Svelte's onMount
-  import { onMount } from "svelte";
+  let selectedEntryIds = new SvelteSet();
+  let selectedTabs = new SvelteMap();
+  let detailHeights = new SvelteMap();
 
-  onMount(() => {
-    const updateWidth = () => {
-      windowWidth = window.innerWidth;
-    };
+  const hasPagesInfo = $derived(Array.isArray(pages) && pages.length > 0);
+  const showByPage = $derived(viewMode === "page" && hasPagesInfo);
 
-    window.addEventListener("resize", updateWidth);
-    updateWidth();
-
-    return () => {
-      window.removeEventListener("resize", updateWidth);
-    };
-  });
-
-  /**
-   * Generates a unique identifier for an entry
-   * @param {Object} entry - The HAR entry object
-   * @returns {string} A unique identifier string composed of pageref, url, timestamp, and startedDateTime
-   */
-  const getEntryId = (entry) => {
-    return [
-      entry.pageref || "no-page", // Page reference
-      entry.url, // URL
-      entry.timestamp, // Timestamp
-      entry.startedDateTime, // Start time
-    ].join("|");
-  };
-
-  let selectedEntryIds = new Set();
-  let selectedTabs = new Map();
-  let prevEntriesLength;
-
-  $: {
-    if (prevEntriesLength !== entries.length) {
+  let prevEntriesLength = -1;
+  let prevFirstEntry = null;
+  $effect(() => {
+    const firstEntry = entries[0] ?? null;
+    if (prevEntriesLength !== entries.length || prevFirstEntry !== firstEntry) {
+      prevEntriesLength = entries.length;
+      prevFirstEntry = firstEntry;
       selectedEntryIds.clear();
       selectedTabs.clear();
-      prevEntriesLength = entries.length;
-      selectedEntryIds = selectedEntryIds;
-      selectedTabs = selectedTabs;
+      detailHeights.clear();
+    }
+  });
+
+  $effect(() => {
+    if (!hasPagesInfo && viewMode === "page") {
+      viewMode = "entry";
+    }
+  });
+
+  const entriesByPage = $derived.by(() => {
+    const map = new Map();
+    if (!showByPage) return map;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const list = map.get(entry.pageref);
+      if (list) list.push(entry);
+      else map.set(entry.pageref, [entry]);
+    }
+    return map;
+  });
+
+  function toggleEntryDetails(entry) {
+    const entryId = getEntryId(entry);
+    if (selectedEntryIds.has(entryId)) {
+      selectedEntryIds.delete(entryId);
+      selectedTabs.delete(entryId);
+      detailHeights.delete(entryId);
+    } else {
+      selectedEntryIds.add(entryId);
+      selectedTabs.set(entryId, "Headers");
     }
   }
 
-  $: hasPagesInfo = pages && pages.length > 0;
-  $: if (!hasPagesInfo && viewMode === "page") {
-    viewMode = "entry";
+  function handleKeyDown(event, entry) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggleEntryDetails(entry);
+    }
   }
-  $: displayMode = displayMode;
 
-  function handleDetailExportCSV() {
-    const csvHeaderData = entries.map((entry) => [
-      entry.sequenceNumber, // Add sequential number
-      typeof entry.pageref !== "undefined" ? entry.pageref : "",
+  function selectTab(entryId, tab) {
+    selectedTabs.set(entryId, tab);
+  }
+
+  function handleDetailHeightChange(entryId, panelHeight) {
+    if (detailHeights.get(entryId) !== panelHeight) {
+      detailHeights.set(entryId, panelHeight);
+    }
+  }
+
+  function getRowHeight(entry) {
+    const id = getEntryId(entry);
+    if (!selectedEntryIds.has(id)) return ROW_BASE_HEIGHT;
+    return ROW_BASE_HEIGHT + (detailHeights.get(id) ?? DEFAULT_EXPANDED_PANEL_HEIGHT);
+  }
+
+  function formatPageLoad(page) {
+    const onLoad = page?.pageTimings?.onLoad;
+    return typeof onLoad === "number" && onLoad >= 0 ? formatTime(onLoad) : "N/A";
+  }
+
+  function handleCacheExportCSV() {
+    const csvRows = entries.map((entry) => [
+      entry.sequenceNumber,
+      entry.pageref !== undefined ? entry.pageref : "",
       entry.path,
       entry.domain,
       entry.method,
@@ -91,40 +116,34 @@
       entry.type,
       entry.responseMimeType,
       entry.timestamp,
-      entry.time.toFixed(0),
-      formatTime(entry.time),
-      typeof entry.responseContentLength !== "undefined"
-        ? entry.responseContentLength
-        : "",
-      typeof entry.responseContentLength !== "undefined"
+      (entry.time || 0).toFixed(0),
+      formatTime(entry.time || 0),
+      entry.responseContentLength !== undefined ? entry.responseContentLength : "",
+      entry.responseContentLength !== undefined
         ? formatBytes(entry.responseContentLength)
         : "",
-      entry.cdnProvider != 'None' ? entry.cdnProvider : '',
-      entry.cdnDataSource,
-      entry.httpVersion,
-      entry.cdnEdgeLocation,
-      entry.cdnCacheStatus != "Unknown" ? entry.cdnCacheStatus : "",
-      entry.cdnFreshness,
-      entry.browserFreshness,
-      entry.cacheStorage,
-      entry.cacheTTL,
-      entry.cachePolicy != "None" ? entry.cachePolicy : "",
-      entry.etag ? entry.etag : '',
-      entry.lastModified,
+      entry.cdnProvider !== "None" ? entry.cdnProvider : "",
+      entry.cdnDataSource || "",
+      entry.httpVersion || "",
+      entry.cdnEdgeLocation || "",
+      entry.cdnCacheStatus !== "Unknown" ? entry.cdnCacheStatus : "",
+      entry.cdnFreshness || "",
+      entry.browserFreshness || "",
+      entry.cacheStorage || "",
+      entry.cacheTTL || "",
+      entry.cachePolicy !== "None" ? entry.cachePolicy : "",
+      entry.etag || "",
+      entry.lastModified || "",
       entry.age !== null ? entry.age : "",
-      entry.age !== null ? formatTime(entry.age) : "",
-      typeof entry.vary !== "undefined"
-        ? entry.vary
-        : "",
-      typeof entry.contentEncoding !== "undefined"
-        ? entry.contentEncoding
-        : "",
+      entry.age !== null ? formatTime(entry.age * 1000) : "",
+      entry.vary !== undefined ? entry.vary : "",
+      entry.contentEncoding !== undefined ? entry.contentEncoding : "",
     ]);
 
     exportToCSV(
-      csvHeaderData,
+      csvRows,
       [
-        "#", // Add sequential number header
+        "#",
         "pageref",
         "Path",
         "Domain",
@@ -155,156 +174,77 @@
         "Content-Encoding",
       ],
       logFilename,
-      "_cacheCDN",
+      "_cacheCDN"
     );
-  }
-
-  /**
-   * Toggles the display of entry details based on entry ID
-   * @param {Object} entry - The HAR entry object to toggle
-   */
-  function toggleEntryDetails(entry) {
-    const entryId = getEntryId(entry);
-    if (selectedEntryIds.has(entryId)) {
-      selectedEntryIds.delete(entryId);
-      selectedTabs.delete(entryId);
-    } else {
-      selectedEntryIds.add(entryId);
-      selectedTabs.set(entryId, "Headers");
-    }
-    selectedEntryIds = selectedEntryIds;
-    selectedTabs = selectedTabs;
-  }
-
-  function handleKeyDown(event, entry) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      toggleEntryDetails(entry);
-    }
-  }
-
-  function selectTab(entryId, tab) {
-    selectedTabs.set(entryId, tab);
-    selectedTabs = selectedTabs;
-  }
-
-  function isDisplayableValue(value) {
-    console.log(value);
-    return (
-      value !== null &&
-      value !== undefined &&
-      typeof value !== "object" &&
-      !ArrayBuffer.isView(value)
-    );
-  }
-
-  function formatHeaderValue(value) {
-    console.log(value);
-    if (!isDisplayableValue(value)) {
-      if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
-        return "[Binary Data]";
-      }
-      if (typeof value === "object") {
-        try {
-          return JSON.stringify(value);
-        } catch {
-          return "[Complex Object]";
-        }
-      }
-      return "[Unknown Data Type]";
-    }
-    return String(value);
-  }
-
-  /**
-   * Converts headers to an iterable array format
-   * @param {Array|Object} headers - Headers in various formats
-   * @returns {Array} Normalized array of header objects with name and value properties
-   */
-  function normalizeHeaders(headers) {
-    if (!headers) return [];
-    if (Array.isArray(headers)) {
-      return headers.filter((header) => {
-        const headerName = header.name.toLowerCase();
-        return headerName !== "cookie" && headerName !== "set-cookie";
-      });
-    }
-    if (typeof headers === "object") {
-      return Object.entries(headers)
-        .filter(([name]) => {
-          const headerName = name.toLowerCase();
-          return headerName !== "cookie" && headerName !== "set-cookie";
-        })
-        .map(([name, value]) => ({
-          name,
-          value: formatHeaderValue(value),
-        }));
-    }
-    return [];
-  }
-
-  /**
-   * Calculates bar width as a percentage (limited to max 100%)
-   * @param {number} timing - The timing value in milliseconds
-   * @param {number} totalTime - The total time in milliseconds
-   * @returns {number} The calculated width as a percentage
-   */
-  function calculateBarWidth(timing, totalTime) {
-    if (timing < 0) return 0;
-    const percentage = (timing / totalTime) * 100;
-    return Math.min(percentage, 100);
-  }
-
-  /**
-   * Calculates bar start position as a percentage (limited to max 100%)
-   * @param {Object} timings - Object containing timing values for each phase
-   * @param {string} phase - The current phase name
-   * @param {number} totalTime - The total time in milliseconds
-   * @returns {number} The calculated left position as a percentage
-   */
-  function calculateBarLeft(timings, phase, totalTime) {
-    let left = 0;
-    const phases = [
-      "blocked",
-      "dns",
-      "connect",
-      "ssl",
-      "send",
-      "wait",
-      "receive",
-    ];
-    const phaseIndex = phases.indexOf(phase);
-
-    for (let i = 0; i < phaseIndex; i++) {
-      if (timings[phases[i]] >= 0) {
-        left += timings[phases[i]];
-      }
-    }
-
-    return Math.min((left / totalTime) * 100, 100);
   }
 </script>
 
+{#snippet tableHeader(indented)}
+  <div class="table-header {indented ? 'indent' : ''} bg-white dark:bg-gray-700 dark:text-gray-300">
+    <div class="sequenceNumber header-cell">#</div>
+    <div class="path header-cell">Path</div>
+    <div class="domain header-cell">Domain</div>
+    <div class="method header-cell">Method</div>
+    <div class="status header-cell">Status</div>
+    <div class="time header-cell">Time</div>
+    <div class="size header-cell">Size</div>
+    <div class="cdnProvider header-cell">CDN</div>
+    <div class="cdnDataSource header-cell">Source</div>
+    {#if displayMode === "CDNDeliveryStatus"}
+      <div class="httpVersion header-cell">Protocol</div>
+      <div class="cdnEdgelocation header-cell">Location</div>
+      <div class="cdnCacheStatus header-cell">CDNCacheStatus</div>
+    {/if}
+    {#if displayMode === "cacheStatus"}
+      <div
+        class="cdnFreshness header-cell"
+        title="Status of resource in CDN cache based on s-maxage or max-age directive."
+      >
+        CDNFresh
+      </div>
+      <div
+        class="browserFreshness header-cell"
+        title="Status of resource in browser cache based on max-age or Expires header."
+      >
+        BrowserFresh
+      </div>
+    {/if}
+    <div class="cacheStorage header-cell">Storage</div>
+    {#if displayMode !== "resourceValidation"}
+      <div class="cacheTTL header-cell">TTL</div>
+    {/if}
+    <div class="cachePolicy header-cell">Policy</div>
+    {#if displayMode === "resourceValidation"}
+      <div class="etag header-cell">ETag</div>
+      <div class="lastModified header-cell">Last-Modified</div>
+    {/if}
+    {#if displayMode === "resourceValidation" || displayMode === "cacheStatus"}
+      <div class="age header-cell">Age</div>
+    {/if}
+    {#if displayMode === "cacheStatus"}
+      <div class="vary header-cell">Vary</div>
+    {/if}
+    {#if displayMode === "CDNDeliveryStatus"}
+      <div class="contentEncoding header-cell" title="Content-Encoding">
+        {indented ? "CE" : "Content-Encoding"}
+      </div>
+    {/if}
+  </div>
+{/snippet}
 
-  
-<Card size="none" padding="none" class="mb-4">
+<Card class="max-w-none w-full p-0 mb-4 text-gray-900 dark:text-gray-200">
   <div class="p-2">
-    <div class="grid grid-cols-12">    
-      <div class="col-span-3 flex gap-4" style="align-items: center;">
-        <Radio
-          bind:group={viewMode}
-          value="entry"
-          onclick={() => (showByPage = false)}>Entry View</Radio
-        >
+    <div class="grid grid-cols-12">
+      <div class="col-span-3 flex gap-4 items-center">
+        <Radio bind:group={viewMode} value="entry">Entry View</Radio>
         {#if hasPagesInfo}
-          <Radio
-            bind:group={viewMode}
-            value="page"
-            onclick={() => (showByPage = true)}>Page View</Radio
-          >
-
-          <QuestionCircleSolid id="placement-4" size="sm" />
-          <Tooltip triggeredBy="#placement-4" placement="right">
+          <Radio bind:group={viewMode} value="page">Page View</Radio>
+          <QuestionCircleSolid
+            id="cache-page-view-help"
+            size="sm"
+            class="text-gray-500 dark:text-gray-300 cursor-pointer shrink-0"
+          />
+          <Tooltip triggeredBy="#cache-page-view-help" placement="right">
             Page View will not display entries without page information.
           </Tooltip>
         {:else}
@@ -312,279 +252,130 @@
         {/if}
       </div>
       <div class="col-span-6 flex">
-          <div class="flex items-center gap-4">
-            <span class="text-gray-600 dark:text-gray-400">Display Mode:</span>
-            <Radio bind:group={displayMode} value="cacheStatus" onclick={() => (displayMode = 'cacheStatus')}>Cache Status</Radio>
-            <Radio bind:group={displayMode} value="CDNDeliveryStatus" onclick={() => (displayMode = 'CDNDeliveryStatus')}>CDN Delivery Status</Radio>
-            <Radio bind:group={displayMode} value="resourceValidation" onclick={() => (displayMode = 'resourceValidation')}>Resource Validation</Radio>
-          </div>
+        <div class="flex items-center gap-4">
+          <span class="text-gray-600 dark:text-gray-400">Display Mode:</span>
+          <Radio bind:group={displayMode} value="cacheStatus">Cache Status</Radio>
+          <Radio bind:group={displayMode} value="CDNDeliveryStatus">CDN Delivery Status</Radio>
+          <Radio bind:group={displayMode} value="resourceValidation">Resource Validation</Radio>
+        </div>
       </div>
       <div class="col-span-3">
         {#if entries.length > 0}
           <div class="flex flex-row-reverse">
-            <Button size="xs" onclick={handleDetailExportCSV}
-              ><FileCsvOutline class="w-4 h-4 me-2" />Export Data to CSV</Button
-            >
+            <Button size="xs" onclick={handleCacheExportCSV}>
+              <FileCsvOutline class="w-4 h-4 me-2" />Export Data to CSV
+            </Button>
           </div>
         {/if}
       </div>
     </div>
   </div>
 </Card>
-  
 
 <div class="request-detail-table">
   {#if entries.length === 0}
-    <p style="text-align: center; line-height: 3em;" class=" text-gray-900 dark:text-gray-300">
-      No data to display.<br />Please load the file or check your filter
-      settings.
+    <p style="text-align: center; line-height: 3em;" class="text-gray-900 dark:text-gray-300">
+      No data to display.<br />Please load the file or check your filter settings.
     </p>
   {:else}
     <div class="table-body">
-      {#if showByPage && hasPagesInfo}
-        {#each pages as page}
+      {#if showByPage}
+        {#each pages as page (page.id)}
+          {@const pageEntries = entriesByPage.get(page.id) || []}
           <div class="page-header bg-white dark:bg-gray-600 dark:text-gray-200">
             <div class="flex items-center px-2 py-1">
               <div class="flex-grow font-medium" title={page.title}>
                 {truncateText(page.title, 100) || `Page ${page.id}`}
-                <span
-                  class="text-sm"
-                  style="display: inline-block; float:right;"
-                >
-                  (Load: {page.pageTimings.onLoad !== null
-                    ? formatTime(page.pageTimings.onLoad)
-                    : "N/A"})
+                <span class="text-sm float-right inline-block">
+                  (Load: {formatPageLoad(page)})
                 </span>
               </div>
             </div>
           </div>
 
-          <div class="table-header indent bg-white dark:bg-gray-700 dark:text-gray-300">
-            <div class="sequenceNumber header-cell">#</div>
-            <div class="path header-cell">Path</div>
-            <div class="domain header-cell">Domain</div>
-            <div class="method header-cell">Method</div>
-            <div class="status header-cell">Status</div>
-            <div class="time header-cell">Time</div>
-            <div class="size header-cell">Size</div>
-            <div class="cdnProvider header-cell">CDN</div>
-            {#if displayMode == "cacheStatus" || displayMode == "CDNDeliveryStatus" || displayMode == "resourceValidation"}
-            <div class="cdnDataSource header-cell">Source</div>
-            {/if}
-            <!-- {#if displayMode == "CDNDeliveryStatus"}
-            <div class="cdnFromCDN header-cell">FromCDN</div>
-            <div class="cdnFromOrigin header-cell">FromOrigin</div>
-            <div class="cdnFromDiskCache header-cell">FromDisk</div>
-            {/if} -->
-            {#if displayMode == "CDNDeliveryStatus"}
-            <div class="httpVersion header-cell">Protocol</div>
-            <div class="cdnEdgelocation header-cell">Location</div>
-            <div class="cdnCacheStatus header-cell">CDNCacheStatus</div>
-            {/if}
-            {#if displayMode == "cacheStatus"}
-            <div class="cdnFreshness header-cell" title="Status of resource in CDN cache based on s-maxage or max-age directive.">CDNFresh</div>
-            <!-- Shows the resource freshness status in CDN cache based on s-maxage directive or max-age. This influences content delivery from edge servers to the client. -->
-            <div class="browserFreshness header-cell" title="Status of resource in browser cache based on max-age or Expires header.">BrowserFresh</div>
-            <!-- Indicates if the resource is still fresh in browser cache or has become stale based on max-age directive or Expires header. This affects client-side caching behavior. -->
-            {/if}
-            <div class="cacheStorage header-cell">Storage</div>
-            {#if displayMode != "resourceValidation"}
-            <div class="cacheTTL header-cell">TTL</div>
-            {/if}
-            <div class="cachePolicy header-cell">Policy</div>
-            {#if displayMode == "resourceValidation"}
-            <div class="etag header-cell">ETag</div>
-            <div class="lastModified header-cell">Last-Modified</div>
-            {/if}
-            {#if displayMode == "resourceValidation" || displayMode == "cacheStatus"}
-            <div class="age header-cell">Age</div>
-            {/if}
-            {#if displayMode == "cacheStatus"}
-            <div class="vary header-cell">Vary</div>
-            {/if}
-            {#if displayMode == "CDNDeliveryStatus"}
-            <div class="contentEncoding header-cell" title="Content-Encoding">CE</div>
-            {/if}
-          </div>
+          {@render tableHeader(true)}
 
-          {@const pageEntries = entries.filter((entry) => entry.pageref === page.id)}
-          {#if pageEntries.length > 100}
-            <!-- Use virtual list for large page datasets -->
-            <VirtualList
-              width="100%"
+          {#if pageEntries.length > VIRTUALIZE_THRESHOLD}
+            <VirtualEntryList
+              items={pageEntries}
               height={600}
-              itemCount={pageEntries.length}
-              itemSize={27}
+              defaultItemSize={ROW_BASE_HEIGHT}
+              getItemSize={getRowHeight}
+              getKey={(e) => getEntryId(e)}
             >
-              <div slot="item" let:style let:index style={style}>
-                {@const entry = pageEntries[index]}
+              {#snippet row(entry)}
                 <EntryRowCache
                   {entry}
                   {displayMode}
-                  isIndented={false}
                   hasPageInfo={true}
                   selectedEntryIndexes={selectedEntryIds}
                   {isPathTruncated}
                   {isDomainTruncated}
-                  toggleEntryDetails={() => toggleEntryDetails(entry)}
-                  handleKeyDown={(e) => handleKeyDown(e, entry)}
+                  {toggleEntryDetails}
+                  {handleKeyDown}
                   {selectedTabs}
-                  selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-                  {normalizeHeaders}
-                  {normalizePostData}
-                  {httpStatusCSSClass}
-                  {formatTime}
-                  {getHttpStatusDescription}
-                  {formatBytes}
-                  {truncateText}
-                  {formatGMTtoUTC}
-                  {formatToLocalTime}
-                  {calculateBarWidth}
-                  {calculateBarLeft}
+                  {selectTab}
+                  onDetailHeightChange={handleDetailHeightChange}
                 />
-              </div>
-            </VirtualList>
+              {/snippet}
+            </VirtualEntryList>
           {:else}
-            {#each pageEntries as entry}
+            {#each pageEntries as entry (getEntryId(entry))}
               <EntryRowCache
                 {entry}
                 {displayMode}
-                isIndented={false}
                 hasPageInfo={true}
                 selectedEntryIndexes={selectedEntryIds}
                 {isPathTruncated}
                 {isDomainTruncated}
-                toggleEntryDetails={() => toggleEntryDetails(entry)}
-                handleKeyDown={(e) => handleKeyDown(e, entry)}
+                {toggleEntryDetails}
+                {handleKeyDown}
                 {selectedTabs}
-                selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-                {normalizeHeaders}
-                {normalizePostData}
-                {httpStatusCSSClass}
-                {formatTime}
-                {getHttpStatusDescription}
-                {formatBytes}
-                {truncateText}
-                {formatGMTtoUTC}
-                {formatToLocalTime}
-                {calculateBarWidth}
-                {calculateBarLeft}
+                {selectTab}
               />
             {/each}
           {/if}
         {/each}
       {:else}
-        <div class="table-header bg-white dark:bg-gray-700 dark:text-gray-300">
-          <div class="sequenceNumber header-cell">#</div>
-          <div class="path header-cell">Path</div>
-            <div class="domain header-cell">Domain</div>
-            <div class="method header-cell">Method</div>
-            <div class="status header-cell">Status</div>
-            <div class="time header-cell">Time</div>
-            <div class="size header-cell">Size</div>
-            <div class="cdnProvider header-cell">CDN</div>
-            {#if displayMode == "cacheStatus" || displayMode == "CDNDeliveryStatus" || displayMode == "resourceValidation"}
-            <div class="cdnDataSource header-cell">Source</div>
-            {/if}
-            <!-- {#if displayMode == "CDNDeliveryStatus"}
-            <div class="cdnFromCDN header-cell">FromCDN</div>
-            <div class="cdnFromOrigin header-cell">FromOrigin</div>
-            <div class="cdnFromDiskCache header-cell">FromDisk</div>
-            {/if} -->
-            {#if displayMode == "CDNDeliveryStatus"}
-            <div class="httpVersion header-cell">Protocol</div>
-            <div class="cdnEdgelocation header-cell">Location</div>
-            <div class="cdnCacheStatus header-cell">CDNCacheStatus</div>
-            {/if}
-            {#if displayMode == "cacheStatus"}
-            <div class="cdnFreshness header-cell" title="Status of resource in CDN cache based on s-maxage or max-age directive.">CDNFresh</div>
-            <!-- Shows the resource freshness status in CDN cache based on s-maxage directive or max-age. This influences content delivery from edge servers to the client. -->
-            <div class="browserFreshness header-cell" title="Status of resource in browser cache based on max-age or Expires header.">BrowserFresh</div>
-            <!-- Indicates if the resource is still fresh in browser cache or has become stale based on max-age directive or Expires header. This affects client-side caching behavior. -->
-            {/if}
-            <div class="cacheStorage header-cell">Storage</div>
-            {#if displayMode != "resourceValidation"}
-            <div class="cacheTTL header-cell">TTL</div>
-            {/if}
-            <div class="cachePolicy header-cell">Policy</div>
-            {#if displayMode == "resourceValidation"}
-            <div class="etag header-cell">ETag</div>
-            <div class="lastModified header-cell">Last-Modified</div>
-            {/if}
-            {#if displayMode == "resourceValidation" || displayMode == "cacheStatus"}
-            <div class="age header-cell">Age</div>
-            {/if}
-            {#if displayMode == "cacheStatus"}
-            <div class="vary header-cell">Vary</div>
-            {/if}
-            {#if displayMode == "CDNDeliveryStatus"}
-            <div class="contentEncoding header-cell" title="Content-Encoding">Content-Encoding</div>
-            {/if}
-            
-        </div>
+        {@render tableHeader(false)}
 
-        {#if entries.length > 100}
-          <!-- Use virtual list for large datasets -->
-          <VirtualList
-            width="100%"
+        {#if entries.length > VIRTUALIZE_THRESHOLD}
+          <VirtualEntryList
+            items={entries}
             height={600}
-            itemCount={entries.length}
-            itemSize={27}
+            defaultItemSize={ROW_BASE_HEIGHT}
+            getItemSize={getRowHeight}
+            getKey={(e) => getEntryId(e)}
           >
-            <div slot="item" let:style let:index style={style}>
-              {@const entry = entries[index]}
+            {#snippet row(entry)}
               <EntryRowCache
                 {entry}
                 {displayMode}
-                isIndented={false}
                 hasPageInfo={false}
                 selectedEntryIndexes={selectedEntryIds}
                 {isPathTruncated}
                 {isDomainTruncated}
-                toggleEntryDetails={() => toggleEntryDetails(entry)}
-                handleKeyDown={(e) => handleKeyDown(e, entry)}
+                {toggleEntryDetails}
+                {handleKeyDown}
                 {selectedTabs}
-                selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-                {normalizeHeaders}
-                {normalizePostData}
-                {httpStatusCSSClass}
-                {formatTime}
-                {getHttpStatusDescription}
-                {formatBytes}
-                {truncateText}
-                {formatGMTtoUTC}
-                {formatToLocalTime}
-                {calculateBarWidth}
-                {calculateBarLeft}
+                {selectTab}
+                onDetailHeightChange={handleDetailHeightChange}
               />
-            </div>
-          </VirtualList>
+            {/snippet}
+          </VirtualEntryList>
         {:else}
-          <!-- Regular rendering for smaller datasets -->
-          {#each entries as entry}
+          {#each entries as entry (getEntryId(entry))}
             <EntryRowCache
               {entry}
               {displayMode}
-              isIndented={false}
               hasPageInfo={false}
               selectedEntryIndexes={selectedEntryIds}
               {isPathTruncated}
               {isDomainTruncated}
-              toggleEntryDetails={() => toggleEntryDetails(entry)}
-              handleKeyDown={(e) => handleKeyDown(e, entry)}
+              {toggleEntryDetails}
+              {handleKeyDown}
               {selectedTabs}
-              selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-              {normalizeHeaders}
-              {normalizePostData}
-              {httpStatusCSSClass}
-              {formatTime}
-              {getHttpStatusDescription}
-              {formatBytes}
-              {truncateText}
-              {formatGMTtoUTC}
-              {formatToLocalTime}
-              {calculateBarWidth}
-              {calculateBarLeft}
+              {selectTab}
             />
           {/each}
         {/if}
@@ -596,15 +387,15 @@
 <style>
   .request-detail-table {
     width: 100%;
-    /* overflow-x: auto; */
     font-size: 0.8rem;
+    overflow-x: auto;
   }
 
   .table-header {
     display: flex;
+    align-items: center;
     position: sticky;
     top: 0;
-    /* background: #f2f2f2; */
     border-bottom: 1px solid #ccc;
     z-index: 1;
     padding: 0 0.5rem;
@@ -617,6 +408,7 @@
   .table-body {
     display: flex;
     flex-direction: column;
+    min-width: 1280px;
   }
 
   .header-cell {
@@ -624,144 +416,121 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .header-cell {
     font-weight: bold;
   }
 
   .sequenceNumber {
-    width: 40px;
+    width: 38px;
+    flex-shrink: 0;
     text-align: center;
   }
   .path {
-    width: 310px;
-    min-width: 150px;
+    flex: 2 1 180px;
+    min-width: 110px;
   }
   .domain {
-    width: 150px;
-    min-width: 150px;
-  }
-  
-  .status {
-    width: 50px;
-    text-align: center;
+    flex: 1.1 1 135px;
+    min-width: 105px;
   }
   .method {
-    width: 70px;
+    width: 64px;
+    flex-shrink: 0;
     text-align: center;
   }
-  
-  /* .cookies { width: 60px; text-align: right; } */
+  .status {
+    width: 56px;
+    flex-shrink: 0;
+    text-align: center;
+  }
   .time {
-    width: 70px;
+    width: 68px;
+    flex-shrink: 0;
     text-align: right;
   }
   .size {
-    width: 70px;
+    width: 78px;
+    flex-shrink: 0;
     text-align: right;
   }
   .cdnProvider {
-    width: 140px;
+    width: 116px;
+    flex-shrink: 0;
     display: flex;
     justify-content: center;
     align-items: center;
   }
   .cdnDataSource {
-    width: 70px;
+    width: 82px;
+    flex-shrink: 0;
     display: flex;
     justify-content: center;
     align-items: center;
   }
-  /* .cdnFromCDN {
-    width: 73px;
+  .httpVersion {
+    width: 72px;
+    flex-shrink: 0;
     text-align: center;
   }
-  .cdnFromOrigin {
-    width: 73px;
-    text-align: center;
-  }
-  .cdnFromDiskCache {
-    width: 65px;
-    text-align: center;
-  } */
-  .httpVersion{
-    width:70px;
-   }
   .cdnEdgelocation {
-    width: 70px;
+    width: 82px;
+    flex-shrink: 0;
+    text-align: center;
   }
   .cdnCacheStatus {
-    width: 220px;
+    flex: 1.4 1 150px;
+    min-width: 120px;
   }
   .cdnFreshness,
-  .browserFreshness{
-    width:92px;
+  .browserFreshness {
+    width: 110px;
+    flex-shrink: 0;
     text-align: center;
   }
   .cacheStorage {
-    width: 70px;
+    width: 80px;
+    flex-shrink: 0;
     text-align: center;
   }
   .cacheTTL {
-    width: 120px;
+    flex: 0.8 1 84px;
+    min-width: 68px;
     text-align: right;
   }
   .cachePolicy {
-    width: 230px;
+    flex: 1.3 1 130px;
+    min-width: 90px;
   }
-  .age { width: 70px; text-align: right; }
-  .etag{
-    width: 310px;
-  }
-  .lastModified {
-    width: 150px;
-  }
-  .vary { width: 220px; }
-  .contentEncoding{
-    width: 115px;
+  .age {
+    width: 68px;
+    flex-shrink: 0;
     text-align: right;
   }
-  /* .cached {
-    width: 60px;
-    text-align: center;
-  } */
-  
+  .etag {
+    flex: 1.5 1 160px;
+    min-width: 105px;
+  }
+  .lastModified {
+    width: 180px;
+    flex-shrink: 0;
+  }
+  .vary {
+    flex: 1 1 100px;
+    min-width: 70px;
+  }
+  .contentEncoding {
+    width: 128px;
+    flex-shrink: 0;
+    text-align: right;
+  }
 
-  /* @media (max-width: 979px) {
-    .cached {
-      display: none;
-    }
-  } */
-
-  :global(.cookies-table th.cookieName) {
-    width: 14em;
-  }
-  :global(.cookies-table td.cookieValue) {
-    word-break: break-all;
-  }
-  :global(.cookies-table th.cookiePath) {
-    min-width: 8em;
-  }
-  :global(.cookies-table th.cookieDomain) {
-    min-width: 14em;
-  }
-  :global(.cookies-table th.cookieExpires) {
-    width: 20em;
-  }
-  :global(.cookies-table th.cookieHttpOnly, .cookies-table th.cookieSecure) {
-    width: 5em;
-  }
-  
   .page-header {
     border-bottom: 1px solid #e5e7eb;
     position: sticky;
     top: 0;
     z-index: 2;
   }
-  
+
   :global(.table-header.indent) {
     margin-left: 30px;
   }
-
 </style>

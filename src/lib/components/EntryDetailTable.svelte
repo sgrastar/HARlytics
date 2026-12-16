@@ -1,124 +1,157 @@
 <script>
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import {
-    formatTimestamp,
     truncateText,
-    httpStatusCSSClass,
-    priorityCSSClass,
     formatTime,
     formatBytes,
-    formatGMTtoUTC,
-    formatToLocalTime,
-    formatPostDataValue,
-    normalizePostData,
-    getHttpStatusDescription,
     exportToCSV,
+    getEntryId,
   } from "$lib/utils";
+  import { computeWaterfallBounds } from "$lib/harProcessor";
   import { Button, Card, Radio, Tooltip } from "flowbite-svelte";
   import { FileCsvOutline, QuestionCircleSolid } from "flowbite-svelte-icons";
-
   import EntryRow from "$lib/components/EntryRowGeneral.svelte";
-  import VirtualList from "svelte-tiny-virtual-list";
+  import VirtualEntryList from "$lib/components/VirtualEntryList.svelte";
 
-  export let entries = [];
-  export let pages = [];
-  export let logFilename;
-  export let hasPriority;
-  export let isPathTruncated = true;
-  export let isDomainTruncated = true;
+  let {
+    entries = [],
+    pages = [],
+    logFilename = "",
+    hasPriority = false,
+    isPathTruncated = $bindable(true),
+    isDomainTruncated = $bindable(true),
+  } = $props();
 
-  let viewMode = "entry";
-  let showByPage = false;
+  const ROW_BASE_HEIGHT = 27;
+  const DEFAULT_EXPANDED_PANEL_HEIGHT = 340;
+  const VIRTUALIZE_THRESHOLD = 100;
 
-  let windowWidth;
+  let viewMode = $state("entry");
+  let windowWidth = $state(1200);
 
-  // Equivalent to Svelte's onMount
-  import { onMount } from "svelte";
+  let selectedEntryIds = new SvelteSet();
+  let selectedTabs = new SvelteMap();
+  let detailHeights = new SvelteMap();
 
-  onMount(() => {
-    const updateWidth = () => {
-      windowWidth = window.innerWidth;
-    };
+  const hasPagesInfo = $derived(Array.isArray(pages) && pages.length > 0);
+  const showByPage = $derived(viewMode === "page" && hasPagesInfo);
 
-    window.addEventListener("resize", updateWidth);
-    updateWidth();
-
-    return () => {
-      window.removeEventListener("resize", updateWidth);
-    };
-  });
-
-  /**
-   * Generates a unique identifier for an entry
-   * @param {Object} entry - The HAR entry object
-   * @returns {string} A unique identifier string composed of pageref, url, timestamp, and startedDateTime
-   */
-  const getEntryId = (entry) => {
-    return [
-      entry.pageref || "no-page", // Page reference
-      entry.url, // URL
-      entry.timestamp, // Timestamp
-      entry.startedDateTime, // Start time
-    ].join("|");
-  };
-
-  let selectedEntryIds = new Set();
-  let selectedTabs = new Map();
-  let prevEntriesLength;
-
-  $: {
-    if (prevEntriesLength !== entries.length) {
+  // Reset expanded rows whenever the entries dataset changes
+  let prevEntriesLength = -1;
+  let prevFirstEntry = null;
+  $effect(() => {
+    const firstEntry = entries[0] ?? null;
+    if (prevEntriesLength !== entries.length || prevFirstEntry !== firstEntry) {
+      prevEntriesLength = entries.length;
+      prevFirstEntry = firstEntry;
       selectedEntryIds.clear();
       selectedTabs.clear();
-      prevEntriesLength = entries.length;
-      selectedEntryIds = selectedEntryIds;
-      selectedTabs = selectedTabs;
+      detailHeights.clear();
+    }
+  });
+
+  $effect(() => {
+    if (!hasPagesInfo && viewMode === "page") {
+      viewMode = "entry";
+    }
+  });
+
+  // Precompute waterfall timeline bounds once in O(N) instead of O(N^2) across rows
+  const waterfallBounds = $derived(computeWaterfallBounds(entries));
+
+  // Group entries by pageref once in O(N) when Page View is active
+  const entriesByPage = $derived.by(() => {
+    const map = new Map();
+    if (!showByPage) return map;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const list = map.get(entry.pageref);
+      if (list) list.push(entry);
+      else map.set(entry.pageref, [entry]);
+    }
+    return map;
+  });
+
+  function toggleEntryDetails(entry) {
+    const entryId = getEntryId(entry);
+    if (selectedEntryIds.has(entryId)) {
+      selectedEntryIds.delete(entryId);
+      selectedTabs.delete(entryId);
+      detailHeights.delete(entryId);
+    } else {
+      selectedEntryIds.add(entryId);
+      selectedTabs.set(entryId, "Headers");
     }
   }
 
-  $: hasPagesInfo = pages && pages.length > 0;
-  $: if (!hasPagesInfo && viewMode === "page") {
-    viewMode = "entry";
+  function handleKeyDown(event, entry) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggleEntryDetails(entry);
+    }
+  }
+
+  function selectTab(entryId, tab) {
+    selectedTabs.set(entryId, tab);
+  }
+
+  function handleDetailHeightChange(entryId, panelHeight) {
+    if (detailHeights.get(entryId) !== panelHeight) {
+      detailHeights.set(entryId, panelHeight);
+    }
+  }
+
+  function getRowHeight(entry) {
+    const id = getEntryId(entry);
+    if (!selectedEntryIds.has(id)) return ROW_BASE_HEIGHT;
+    return ROW_BASE_HEIGHT + (detailHeights.get(id) ?? DEFAULT_EXPANDED_PANEL_HEIGHT);
+  }
+
+  function formatPageLoad(page) {
+    const onLoad = page?.pageTimings?.onLoad;
+    return typeof onLoad === "number" && onLoad >= 0 ? formatTime(onLoad) : "N/A";
   }
 
   function handleDetailExportCSV() {
-    const csvHeaderData = entries.map((entry) => [
-      entry.sequenceNumber, // Add sequential number
-      typeof entry.pageref !== "undefined" ? entry.pageref : "",
-      entry.path,
-      entry.domain,
-      entry.method,
-      entry.status,
-      entry.type,
-      entry.responseMimeType,
-      entry.timestamp,
-      entry.time.toFixed(0),
-      formatTime(entry.time),
-      typeof entry.responseContentLength !== "undefined"
-        ? entry.responseContentLength
-        : "",
-      typeof entry.responseContentLength !== "undefined"
-        ? formatBytes(entry.responseContentLength)
-        : "",
-      entry.age !== null ? entry.age : "",
-      entry.age !== null ? formatTime(entry.age) : "",
-      entry.timings.dns >= 0 ? entry.timings.dns.toFixed(2) : "",
-      entry.timings.dns >= 0 ? formatTime(entry.timings.dns) : "",
-      entry.timings.connect >= 0 ? entry.timings.connect.toFixed(2) : "",
-      entry.timings.connect >= 0 ? formatTime(entry.timings.connect) : "",
-      entry.timings.ssl >= 0 ? entry.timings.ssl.toFixed(2) : "",
-      entry.timings.ssl >= 0 ? formatTime(entry.timings.ssl) : "",
-      entry.timings.send.toFixed(2),
-      formatTime(entry.timings.send),
-      entry.timings.wait.toFixed(2),
-      formatTime(entry.timings.wait),
-      entry.timings.receive.toFixed(2),
-      formatTime(entry.timings.receive),
-    ]);
+    const csvRows = entries.map((entry) => {
+      const t = entry.timings || {};
+      return [
+        entry.sequenceNumber,
+        entry.pageref !== undefined ? entry.pageref : "",
+        entry.path,
+        entry.domain,
+        entry.method,
+        entry.status,
+        entry.type,
+        entry.responseMimeType,
+        entry.timestamp,
+        (entry.time || 0).toFixed(0),
+        formatTime(entry.time || 0),
+        entry.responseContentLength !== undefined ? entry.responseContentLength : "",
+        entry.responseContentLength !== undefined
+          ? formatBytes(entry.responseContentLength)
+          : "",
+        entry.age !== null ? entry.age : "",
+        entry.age !== null ? formatTime(entry.age * 1000) : "",
+        t.dns >= 0 ? t.dns.toFixed(2) : "",
+        t.dns >= 0 ? formatTime(t.dns) : "",
+        t.connect >= 0 ? t.connect.toFixed(2) : "",
+        t.connect >= 0 ? formatTime(t.connect) : "",
+        t.ssl >= 0 ? t.ssl.toFixed(2) : "",
+        t.ssl >= 0 ? formatTime(t.ssl) : "",
+        typeof t.send === "number" && t.send >= 0 ? t.send.toFixed(2) : "0.00",
+        formatTime(typeof t.send === "number" && t.send >= 0 ? t.send : 0),
+        typeof t.wait === "number" && t.wait >= 0 ? t.wait.toFixed(2) : "0.00",
+        formatTime(typeof t.wait === "number" && t.wait >= 0 ? t.wait : 0),
+        typeof t.receive === "number" && t.receive >= 0 ? t.receive.toFixed(2) : "0.00",
+        formatTime(typeof t.receive === "number" && t.receive >= 0 ? t.receive : 0),
+      ];
+    });
 
     exportToCSV(
-      csvHeaderData,
+      csvRows,
       [
-        "#", // Add sequential number header
+        "#",
         "pageref",
         "Path",
         "Domain",
@@ -147,154 +180,64 @@
         "Receive-formatted",
       ],
       logFilename,
-      "_overview",
+      "_overview"
     );
-  }
-
-  /**
-   * Toggles the display of entry details based on entry ID
-   * @param {Object} entry - The HAR entry object to toggle
-   */
-  function toggleEntryDetails(entry) {
-    const entryId = getEntryId(entry);
-    if (selectedEntryIds.has(entryId)) {
-      selectedEntryIds.delete(entryId);
-      selectedTabs.delete(entryId);
-    } else {
-      selectedEntryIds.add(entryId);
-      selectedTabs.set(entryId, "Headers");
-    }
-    selectedEntryIds = selectedEntryIds;
-    selectedTabs = selectedTabs;
-  }
-
-  function handleKeyDown(event, entry) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      toggleEntryDetails(entry);
-    }
-  }
-
-  function selectTab(entryId, tab) {
-    selectedTabs.set(entryId, tab);
-    selectedTabs = selectedTabs;
-  }
-
-  function isDisplayableValue(value) {
-    console.log(value);
-    return (
-      value !== null &&
-      value !== undefined &&
-      typeof value !== "object" &&
-      !ArrayBuffer.isView(value)
-    );
-  }
-
-  function formatHeaderValue(value) {
-    console.log(value);
-    if (!isDisplayableValue(value)) {
-      if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
-        return "[Binary Data]";
-      }
-      if (typeof value === "object") {
-        try {
-          return JSON.stringify(value);
-        } catch {
-          return "[Complex Object]";
-        }
-      }
-      return "[Unknown Data Type]";
-    }
-    return String(value);
-  }
-
-  /**
-   * Converts headers to an iterable array format
-   * @param {Array|Object} headers - Headers in various formats
-   * @returns {Array} Normalized array of header objects with name and value properties
-   */
-  function normalizeHeaders(headers) {
-    if (!headers) return [];
-    if (Array.isArray(headers)) {
-      return headers.filter((header) => {
-        const headerName = header.name.toLowerCase();
-        return headerName !== "cookie" && headerName !== "set-cookie";
-      });
-    }
-    if (typeof headers === "object") {
-      return Object.entries(headers)
-        .filter(([name]) => {
-          const headerName = name.toLowerCase();
-          return headerName !== "cookie" && headerName !== "set-cookie";
-        })
-        .map(([name, value]) => ({
-          name,
-          value: formatHeaderValue(value),
-        }));
-    }
-    return [];
-  }
-
-  /**
-   * Calculates bar width as a percentage (limited to max 100%)
-   * @param {number} timing - The timing value in milliseconds
-   * @param {number} totalTime - The total time in milliseconds
-   * @returns {number} The calculated width as a percentage
-   */
-  function calculateBarWidth(timing, totalTime) {
-    if (timing < 0) return 0;
-    const percentage = (timing / totalTime) * 100;
-    return Math.min(percentage, 100);
-  }
-
-  /**
-   * Calculates bar start position as a percentage (limited to max 100%)
-   * @param {Object} timings - Object containing timing values for each phase
-   * @param {string} phase - The current phase name
-   * @param {number} totalTime - The total time in milliseconds
-   * @returns {number} The calculated left position as a percentage
-   */
-  function calculateBarLeft(timings, phase, totalTime) {
-    let left = 0;
-    const phases = [
-      "blocked",
-      "dns",
-      "connect",
-      "ssl",
-      "send",
-      "wait",
-      "receive",
-    ];
-    const phaseIndex = phases.indexOf(phase);
-
-    for (let i = 0; i < phaseIndex; i++) {
-      if (timings[phases[i]] >= 0) {
-        left += timings[phases[i]];
-      }
-    }
-
-    return Math.min((left / totalTime) * 100, 100);
   }
 </script>
 
-<Card size="none" padding="none" class="mb-4">
+<svelte:window bind:innerWidth={windowWidth} />
+
+{#snippet tableHeader(indented)}
+  <div class="table-header {indented ? 'indent' : ''} bg-white dark:bg-gray-700 dark:text-gray-300">
+    <div class="sequenceNumber header-cell">#</div>
+    <div class="path header-cell">Path</div>
+    <div class="domain header-cell">Domain</div>
+    <div class="method header-cell">Method</div>
+    <div class="status header-cell">Status</div>
+    <div class="type header-cell">Type</div>
+    {#if windowWidth >= 980}
+      <div class="mimetype header-cell">mimeType</div>
+    {/if}
+    <div class="sign">
+      <table>
+        <tbody>
+          <tr>
+            <td class="auth"><span title="Authorization Header">A</span></td>
+            <td class="postData"><span title="Post Data">P</span></td>
+            <td class="queryParameter"><span title="Query Parameter">Q</span></td>
+            <td class="cookies"><span title="Set-Cookie">C</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {#if windowWidth >= 980}
+      <div class="timestamp header-cell">Timestamp</div>
+    {/if}
+    <div class="time header-cell">Time</div>
+    <div class="size header-cell">Size</div>
+    {#if windowWidth >= 980}
+      <div class="cached header-cell">isCached</div>
+    {/if}
+    {#if hasPriority}
+      <div class="priority header-cell">Priority</div>
+    {/if}
+    <div class="waterfall header-cell">Waterfall</div>
+  </div>
+{/snippet}
+
+<Card class="max-w-none w-full p-0 mb-4 text-gray-900 dark:text-gray-200">
   <div class="p-2">
     <div class="grid grid-cols-12">
-      <div class="col-span-3 flex gap-4" style="align-items: center;">
-        <Radio
-          bind:group={viewMode}
-          value="entry"
-          onclick={() => (showByPage = false)}>Entry View</Radio
-        >
+      <div class="col-span-3 flex gap-4 items-center">
+        <Radio bind:group={viewMode} value="entry">Entry View</Radio>
         {#if hasPagesInfo}
-          <Radio
-            bind:group={viewMode}
-            value="page"
-            onclick={() => (showByPage = true)}>Page View</Radio
-          >
-
-          <QuestionCircleSolid id="placement-4" size="sm" />
-          <Tooltip triggeredBy="#placement-4" placement="right">
+          <Radio bind:group={viewMode} value="page">Page View</Radio>
+          <QuestionCircleSolid
+            id="detail-page-view-help"
+            size="sm"
+            class="text-gray-500 dark:text-gray-300 cursor-pointer shrink-0"
+          />
+          <Tooltip triggeredBy="#detail-page-view-help" placement="right">
             Page View will not display entries without page information.
           </Tooltip>
         {:else}
@@ -304,9 +247,9 @@
       <div class="col-span-9">
         {#if entries.length > 0}
           <div class="flex flex-row-reverse">
-            <Button size="xs" onclick={handleDetailExportCSV}
-              ><FileCsvOutline class="w-4 h-4 me-2" />Export Data to CSV</Button
-            >
+            <Button size="xs" onclick={handleDetailExportCSV}>
+              <FileCsvOutline class="w-4 h-4 me-2" />Export Data to CSV
+            </Button>
           </div>
         {/if}
       </div>
@@ -316,260 +259,117 @@
 
 <div class="request-detail-table">
   {#if entries.length === 0}
-    <p style="text-align: center; line-height: 3em;" class=" text-gray-900 dark:text-gray-300">
-      No data to display.<br />Please load the file or check your filter
-      settings.
+    <p style="text-align: center; line-height: 3em;" class="text-gray-900 dark:text-gray-300">
+      No data to display.<br />Please load the file or check your filter settings.
     </p>
   {:else}
     <div class="table-body">
-      {#if showByPage && hasPagesInfo}
-        {#each pages as page}
+      {#if showByPage}
+        {#each pages as page (page.id)}
+          {@const pageEntries = entriesByPage.get(page.id) || []}
+          {@const pageBounds = waterfallBounds.byPage.get(page.id) || waterfallBounds.global}
           <div class="page-header">
-            <div class="flex items-center px-2 py-1  bg-white dark:bg-gray-600 dark:text-gray-200">
+            <div class="flex items-center px-2 py-1 bg-white dark:bg-gray-600 dark:text-gray-200">
               <div class="flex-grow font-medium" title={page.title}>
                 {truncateText(page.title, 100) || `Page ${page.id}`}
-                <span
-                  class="text-sm"
-                  style="display: inline-block; float:right;"
-                >
-                  (Load: {page.pageTimings.onLoad !== null
-                    ? formatTime(page.pageTimings.onLoad)
-                    : "N/A"})
+                <span class="text-sm float-right inline-block">
+                  (Load: {formatPageLoad(page)})
                 </span>
               </div>
             </div>
           </div>
 
-          <div class="table-header indent bg-white dark:bg-gray-700 dark:text-gray-300">
-            <div class="sequenceNumber header-cell">#</div>
-            <div class="path header-cell">Path</div>
-            <div class="domain header-cell">Domain</div>
-            <div class="method header-cell">Method</div>
-            <div class="status header-cell">Status</div>
-            <div class="type header-cell">Type</div>
-            {#if window.innerWidth >= 980}
-              <div class="mimetype header-cell">mimeType</div>
-            {/if}
-            <div class="sign">
-              <table>
-                <tbody>
-                  <tr>
-                    <td class="auth"
-                      ><span title="Authorization Header">A</span></td
-                    >
-                    <td class="postData"><span title="Post Data">P</span></td>
-                    <td class="queryParameter"
-                      ><span title="Query Parameter">Q</span></td
-                    >
-                    <td class="cookies"><span title="Set-Cookie">C</span></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            {#if window.innerWidth >= 980}
-              <div class="timestamp header-cell">Timestamp</div>
-            {/if}
-            <div class="time header-cell">Time</div>
-            <div class="size header-cell">Size</div>
-            {#if window.innerWidth >= 980}
-              <div class="cached header-cell">isCached</div>
-            {/if}
-            <!-- <div class="age header-cell">age</div> -->
-             {#if hasPriority}
-               <div class="priority header-cell">Priority</div>
-             {/if}
-            <div class="waterfall header-cell">Waterfall</div>
-            <!-- <div class="dns header-cell">dns</div>
-              <div class="connect header-cell">connect</div>
-              <div class="ssl header-cell">ssl</div>
-              <div class="send header-cell">send</div>
-              <div class="wait header-cell">wait</div>
-              <div class="receive header-cell">receive</div> -->
-          </div>
+          {@render tableHeader(true)}
 
-          {@const pageEntries = entries.filter((entry) => entry.pageref === page.id)}
-          {#if pageEntries.length > 100}
-            <!-- Use virtual list for large page datasets -->
-            <VirtualList
-              width="100%"
+          {#if pageEntries.length > VIRTUALIZE_THRESHOLD}
+            <VirtualEntryList
+              items={pageEntries}
               height={600}
-              itemCount={pageEntries.length}
-              itemSize={27}
+              defaultItemSize={ROW_BASE_HEIGHT}
+              getItemSize={getRowHeight}
+              getKey={(e) => getEntryId(e)}
             >
-              <div slot="item" let:style let:index style={style}>
-                {@const entry = pageEntries[index]}
+              {#snippet row(entry)}
                 <EntryRow
                   {entry}
-                  {entries}
-                  isIndented={false}
+                  baseTime={pageBounds.baseTime}
+                  totalDuration={pageBounds.totalDuration}
                   hasPageInfo={true}
                   {hasPriority}
                   selectedEntryIndexes={selectedEntryIds}
                   {isPathTruncated}
                   {isDomainTruncated}
-                  toggleEntryDetails={() => toggleEntryDetails(entry)}
-                  handleKeyDown={(e) => handleKeyDown(e, entry)}
+                  {toggleEntryDetails}
+                  {handleKeyDown}
                   {selectedTabs}
-                  selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-                  {normalizeHeaders}
-                  {normalizePostData}
-                  {httpStatusCSSClass}
-                  {priorityCSSClass}
-                  {formatTime}
-                  {getHttpStatusDescription}
-                  {formatBytes}
-                  {truncateText}
-                  {formatGMTtoUTC}
-                  {formatToLocalTime}
-                  {calculateBarWidth}
-                  {calculateBarLeft}
+                  {selectTab}
+                  onDetailHeightChange={handleDetailHeightChange}
                 />
-              </div>
-            </VirtualList>
+              {/snippet}
+            </VirtualEntryList>
           {:else}
-            {#each pageEntries as entry}
+            {#each pageEntries as entry (getEntryId(entry))}
               <EntryRow
                 {entry}
-                {entries}
-                isIndented={false}
+                baseTime={pageBounds.baseTime}
+                totalDuration={pageBounds.totalDuration}
                 hasPageInfo={true}
                 {hasPriority}
                 selectedEntryIndexes={selectedEntryIds}
                 {isPathTruncated}
                 {isDomainTruncated}
-                toggleEntryDetails={() => toggleEntryDetails(entry)}
-                handleKeyDown={(e) => handleKeyDown(e, entry)}
+                {toggleEntryDetails}
+                {handleKeyDown}
                 {selectedTabs}
-                selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-                {normalizeHeaders}
-                {normalizePostData}
-                {httpStatusCSSClass}
-                {priorityCSSClass}
-                {formatTime}
-                {getHttpStatusDescription}
-                {formatBytes}
-                {truncateText}
-                {formatGMTtoUTC}
-                {formatToLocalTime}
-                {calculateBarWidth}
-                {calculateBarLeft}
+                {selectTab}
               />
             {/each}
           {/if}
         {/each}
       {:else}
-        <div class="table-header bg-white dark:bg-gray-700 dark:text-gray-300">
-          <div class="sequenceNumber header-cell">#</div>
-          <div class="path header-cell">Path</div>
-          <div class="domain header-cell">Domain</div>
-          <div class="method header-cell">Method</div>
-          <div class="status header-cell">Status</div>
-          <div class="type header-cell">Type</div>
-          {#if window.innerWidth >= 980}
-            <div class="mimetype header-cell">mimeType</div>
-          {/if}
-          <div class="sign">
-            <table>
-              <tbody>
-                <tr>
-                  <td class="auth"><span title="Authorization Header">A</span></td
-                  >
-                  <td class="postData"><span title="Post Data">P</span></td>
-                  <td class="queryParameter"
-                    ><span title="Query Parameter">Q</span></td
-                  >
-                  <td class="cookies"><span title="Set-Cookie">C</span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          {#if window.innerWidth >= 980}
-            <div class="timestamp header-cell">Timestamp</div>
-          {/if}
-          <div class="time header-cell">Time</div>
-          <div class="size header-cell">Size</div>
-          {#if window.innerWidth >= 980}
-            <div class="cached header-cell">isCached</div>
-          {/if}
-          <!-- <div class="age header-cell">age</div> -->
-           {#if hasPriority}
-               <div class="priority header-cell">Priority</div>
-             {/if}
-          <div class="waterfall header-cell">Waterfall</div>
-          <!-- <div class="dns header-cell">dns</div>
-            <div class="connect header-cell">connect</div>
-            <div class="ssl header-cell">ssl</div>
-            <div class="send header-cell">send</div>
-            <div class="wait header-cell">wait</div>
-            <div class="receive header-cell">receive</div> -->
-        </div>
+        {@render tableHeader(false)}
 
-        {#if entries.length > 100}
-          <!-- Use virtual list for large datasets -->
-          <VirtualList
-            width="100%"
+        {#if entries.length > VIRTUALIZE_THRESHOLD}
+          <VirtualEntryList
+            items={entries}
             height={600}
-            itemCount={entries.length}
-            itemSize={27}
+            defaultItemSize={ROW_BASE_HEIGHT}
+            getItemSize={getRowHeight}
+            getKey={(e) => getEntryId(e)}
           >
-            <div slot="item" let:style let:index style={style}>
-              {@const entry = entries[index]}
+            {#snippet row(entry)}
               <EntryRow
                 {entry}
-                {entries}
-                isIndented={false}
+                baseTime={waterfallBounds.global.baseTime}
+                totalDuration={waterfallBounds.global.totalDuration}
                 hasPageInfo={false}
                 {hasPriority}
                 selectedEntryIndexes={selectedEntryIds}
                 {isPathTruncated}
                 {isDomainTruncated}
-                toggleEntryDetails={() => toggleEntryDetails(entry)}
-                handleKeyDown={(e) => handleKeyDown(e, entry)}
+                {toggleEntryDetails}
+                {handleKeyDown}
                 {selectedTabs}
-                selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-                {normalizeHeaders}
-                {normalizePostData}
-                {httpStatusCSSClass}
-                {priorityCSSClass}
-                {formatTime}
-                {getHttpStatusDescription}
-                {formatBytes}
-                {truncateText}
-                {formatGMTtoUTC}
-                {formatToLocalTime}
-                {calculateBarWidth}
-                {calculateBarLeft}
+                {selectTab}
+                onDetailHeightChange={handleDetailHeightChange}
               />
-            </div>
-          </VirtualList>
+            {/snippet}
+          </VirtualEntryList>
         {:else}
-          <!-- Regular rendering for smaller datasets -->
-          {#each entries as entry}
+          {#each entries as entry (getEntryId(entry))}
             <EntryRow
               {entry}
-              {entries}
-              isIndented={false}
+              baseTime={waterfallBounds.global.baseTime}
+              totalDuration={waterfallBounds.global.totalDuration}
               hasPageInfo={false}
               {hasPriority}
               selectedEntryIndexes={selectedEntryIds}
               {isPathTruncated}
               {isDomainTruncated}
-              toggleEntryDetails={() => toggleEntryDetails(entry)}
-              handleKeyDown={(e) => handleKeyDown(e, entry)}
+              {toggleEntryDetails}
+              {handleKeyDown}
               {selectedTabs}
-              selectTab={(entryId, tab) => selectTab(getEntryId(entry), tab)}
-              {normalizeHeaders}
-              {normalizePostData}
-              {httpStatusCSSClass}
-              {priorityCSSClass}
-              {formatTime}
-              {getHttpStatusDescription}
-              {formatBytes}
-              {truncateText}
-              {formatGMTtoUTC}
-              {formatToLocalTime}
-              {calculateBarWidth}
-              {calculateBarLeft}
+              {selectTab}
             />
           {/each}
         {/if}
@@ -581,15 +381,15 @@
 <style>
   .request-detail-table {
     width: 100%;
-    /* overflow-x: auto; */
     font-size: 0.8rem;
+    overflow-x: auto;
   }
 
   .table-header {
     display: flex;
+    align-items: center;
     position: sticky;
     top: 0;
-    /* background: #f2f2f2; */
     border-bottom: 1px solid #ccc;
     z-index: 1;
     padding: 0 0.5rem;
@@ -602,6 +402,7 @@
   .table-body {
     display: flex;
     flex-direction: column;
+    min-width: 1160px;
   }
 
   .header-cell {
@@ -609,60 +410,78 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .header-cell {
     font-weight: bold;
   }
 
   .sequenceNumber {
-    width: 40px;
+    width: 38px;
+    flex-shrink: 0;
     text-align: center;
   }
   .path {
-    width: 20%;
-    min-width: 150px;
+    flex: 2.2 1 180px;
+    min-width: 120px;
   }
   .domain {
-    width: 10%;
-    min-width: 150px;
+    flex: 1.2 1 140px;
+    min-width: 110px;
+  }
+  .method {
+    width: 64px;
+    flex-shrink: 0;
+    text-align: center;
+  }
+  .status {
+    width: 56px;
+    flex-shrink: 0;
+    text-align: center;
   }
   .type {
-    width: 80px;
+    width: 78px;
+    flex-shrink: 0;
     text-align: center;
   }
   .mimetype {
-    width: 150px;
+    flex: 1 1 135px;
+    min-width: 105px;
+    max-width: 190px;
   }
-  .status {
-    width: 60px;
-    text-align: center;
-  }
-  .method {
-    width: 70px;
-    text-align: center;
+  .sign {
+    width: 62px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .timestamp {
-    width: 150px;
+    width: 180px;
+    flex-shrink: 0;
   }
-  /* .cookies { width: 60px; text-align: right; } */
   .time {
-    width: 70px;
+    width: 68px;
+    flex-shrink: 0;
     text-align: right;
   }
   .size {
-    width: 70px;
+    width: 78px;
+    flex-shrink: 0;
     text-align: right;
-    padding-right: .5em;
+    padding-right: 0.5em;
   }
-  .priority{
-    width: 70px;
-    text-align:center;
+  .priority {
+    width: 74px;
+    flex-shrink: 0;
+    text-align: center;
   }
   .cached {
     width: 60px;
+    flex-shrink: 0;
     text-align: center;
     display: none;
+  }
+  .waterfall {
+    flex: 1.6 1 150px;
+    min-width: 130px;
   }
   .sign table td {
     font-size: 100%;
@@ -679,6 +498,9 @@
   }
 
   @media (max-width: 979px) {
+    .table-body {
+      min-width: 780px;
+    }
     .mimetype,
     .timestamp,
     .cached {
@@ -686,34 +508,14 @@
     }
   }
 
-  :global(.cookies-table th.cookieName) {
-    width: 14em;
-  }
-  :global(.cookies-table td.cookieValue) {
-    word-break: break-all;
-  }
-  :global(.cookies-table th.cookiePath) {
-    min-width: 8em;
-  }
-  :global(.cookies-table th.cookieDomain) {
-    min-width: 14em;
-  }
-  :global(.cookies-table th.cookieExpires) {
-    width: 20em;
-  }
-  :global(.cookies-table th.cookieHttpOnly, .cookies-table th.cookieSecure) {
-    width: 5em;
-  }
-  
   .page-header {
     border-bottom: 1px solid #e5e7eb;
     position: sticky;
     top: 0;
     z-index: 2;
   }
-  
+
   :global(.table-header.indent) {
     margin-left: 30px;
   }
-
 </style>

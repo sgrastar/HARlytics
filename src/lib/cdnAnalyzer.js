@@ -40,7 +40,7 @@ export const detectCDN = (entry) => {
       header.name.toLowerCase() === "x-fastly-request-id" ||
       serverHeader.toLowerCase().includes("fastly") ||
       (header.name.toLowerCase() === "x-tw-cdn" &&
-        header.value.toLowerCase().includes("FT"))
+        header.value.toLowerCase().includes("ft"))
   );
 
   const hasCloudFrontCDN = headers.some(
@@ -98,8 +98,7 @@ export const detectCDN = (entry) => {
     (header) =>
       (header.name.toLowerCase() === "via" &&
         (header.value.toLowerCase().includes("google") ||
-          header.value.toLowerCase().includes("gse") ||
-          header.value.toLowerCase().includes("google frontend"))) ||
+          header.value.toLowerCase().includes("gse"))) ||
       serverHeader.toLowerCase().includes("google")
   );
 
@@ -119,7 +118,9 @@ export const detectCDN = (entry) => {
 
   // Detect from Via header
   const viaHeader =
-    headers.find((header) => header.name.toLowerCase() === "via")?.value || "";
+    headers
+      .find((header) => header.name.toLowerCase() === "via")
+      ?.value?.toLowerCase() || "";
 
   if (viaHeader) {
     if (viaHeader.includes("cloudflare")) return "Cloudflare";
@@ -133,7 +134,14 @@ export const detectCDN = (entry) => {
   }
 
   // Simple domain-based detection
-  const domain = entry.request?.url ? new URL(entry.request.url).hostname : "";
+  let domain = "";
+  if (entry.request?.url) {
+    try {
+      domain = new URL(entry.request.url).hostname;
+    } catch {
+      domain = "";
+    }
+  }
   if (domain.includes("akamaiedge") || domain.includes("akamai.net"))
     return "Akamai";
   if (domain.includes("cloudflare")) return "Cloudflare";
@@ -319,7 +327,10 @@ export const detectCacheStatus = (entry, provider) => {
         const googleCdnHit = headerMap["x-cache"].toLowerCase().includes("hit");
         result.isFromCDN = googleCdnHit;
         result.isFromOrigin = !googleCdnHit && !result.isFromDiskCache;
-      } else if ("via" in headerMap && headerMap["via"].includes("google")) {
+      } else if (
+        "via" in headerMap &&
+        headerMap["via"].toLowerCase().includes("google")
+      ) {
         // Estimation from Via header
         result.status = "Served via Google CDN";
         // Can't determine definitely, need to rely on other indicators

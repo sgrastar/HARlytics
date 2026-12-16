@@ -351,51 +351,47 @@ function onRequestFinishedHandler(request) {
     return;
   }
 
-  // Phase 2: Continue with existing 5-second timeout logic
+  // Phase 2: Wait briefly for timing completion (up to 5s) without downloading full response bodies
   var startTime = Date.now();
   var maxWaitTime = 5000;
   var checkInterval = 100;
 
   function checkRequestComplete() {
+    if (!isCapturing) return;
     var elapsed = Date.now() - startTime;
     var isComplete = request.time > 0 &&
                      request.timings &&
                      (request.timings.receive >= 0 || elapsed >= maxWaitTime);
 
     if (isComplete || elapsed >= maxWaitTime) {
-      request.getContent(function(content, encoding) {
-        try {
-          var harEntry = buildHarEntry(request, content, encoding);
+      try {
+        var harEntry = buildHarEntry(request);
 
-          // Phase 3: Message element filtering (skip if all 5 types are selected or none selected)
-          if (captureFilters.messages.length > 0 && captureFilters.messages.length < 5 &&
-              !passesMessageElementFilter(harEntry, captureFilters.messages)) {
-            filterStats.filtered++;
-            updatePanelStatus();
-            return;
-          }
-
-          // Add resource type to harEntry for counting
-          harEntry._resourceType = request._resourceType;
-
-          // Increment filter counts
-          incrementFilterCounts(harEntry);
-
-          captureBuffer.push(harEntry);
-          totalEntryCount++;
-
-          if (captureBuffer.length >= 10) {
-            flushBuffer();
-          } else {
-            scheduleFlush();
-          }
-
+        // Phase 3: Message element filtering (skip if all 5 types are selected or none selected)
+        if (captureFilters.messages.length > 0 && captureFilters.messages.length < 5 &&
+            !passesMessageElementFilter(harEntry, captureFilters.messages)) {
+          filterStats.filtered++;
           updatePanelStatus();
-          updatePanelFilterCounts();
-        } catch (error) {
-          console.error('Error building HAR entry:', error);
+          return;
         }
-      });
+
+        // Increment filter counts
+        incrementFilterCounts(harEntry);
+
+        captureBuffer.push(harEntry);
+        totalEntryCount++;
+
+        if (captureBuffer.length >= 10) {
+          flushBuffer();
+        } else {
+          scheduleFlush();
+        }
+
+        updatePanelStatus();
+        updatePanelFilterCounts();
+      } catch (error) {
+        console.error('Error building HAR entry:', error);
+      }
     } else {
       setTimeout(checkRequestComplete, checkInterval);
     }
@@ -485,9 +481,9 @@ function hasSetCookieHeader(harEntry) {
 }
 
 /**
- * Build HAR entry from DevTools request
+ * Build HAR entry from DevTools request (metadata only; avoids loading response body into memory)
  */
-function buildHarEntry(request, content, encoding) {
+function buildHarEntry(request) {
   var url;
   try {
     url = new URL(request.request.url);
@@ -495,10 +491,10 @@ function buildHarEntry(request, content, encoding) {
     url = { searchParams: new URLSearchParams() };
   }
 
-  var requestHeaders = request.request.headers.map(function(h) {
+  var requestHeaders = (request.request.headers || []).map(function(h) {
     return { name: h.name, value: h.value };
   });
-  var responseHeaders = request.response.headers.map(function(h) {
+  var responseHeaders = (request.response.headers || []).map(function(h) {
     return { name: h.name, value: h.value };
   });
 
@@ -507,8 +503,16 @@ function buildHarEntry(request, content, encoding) {
     queryString.push({ name: name, value: value });
   });
 
+  var contentSize = (request.response.content && typeof request.response.content.size === 'number')
+    ? request.response.content.size
+    : (request.response.bodySize > 0 ? request.response.bodySize : 0);
+
   return {
     _id: entryIdCounter++,
+    _resourceType: request._resourceType || '',
+    _priority: request._priority || '',
+    _initiator: request._initiator || null,
+    _fromDiskCache: Boolean(request._fromDiskCache),
     startedDateTime: request.startedDateTime || new Date().toISOString(),
     time: request.time || 0,
     request: {
@@ -529,10 +533,8 @@ function buildHarEntry(request, content, encoding) {
       headers: responseHeaders,
       cookies: request.response.cookies || [],
       content: {
-        size: request.response.bodySize || 0,
-        mimeType: (request.response.content && request.response.content.mimeType) || '',
-        text: content || '',
-        encoding: encoding || ''
+        size: contentSize,
+        mimeType: (request.response.content && request.response.content.mimeType) || ''
       },
       redirectURL: request.response.redirectURL || '',
       headersSize: request.response.headersSize || -1,
